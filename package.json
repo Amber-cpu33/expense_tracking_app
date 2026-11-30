@@ -1,0 +1,9 @@
+{
+  "name": "bookkeeping-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "lint:design": "npx -y -p @google/design.md designmd lint DESIGN.md"
+  }
+}

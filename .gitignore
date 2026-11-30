@@ -1,0 +1,13 @@
+# 個人帳務資料與截圖，絕不進版控（repo 會公開部署到 GitHub Pages）
+*.csv
+*.jpg
+*.jpeg
+*.png
+!icons/*.png
+*backup*.json
+node_modules/
+
+# 含個人帳務數字的筆記、計畫與示範頁
+DEVNOTE.md
+20261130_bookkeeping_app_plan.md
+mockups/

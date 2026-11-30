@@ -1,0 +1,126 @@
+// 各畫面共用：路由、查表、交易列、對話框。畫面模組把自己掛到 views／actions。
+import { state } from './db.js';
+import * as L from './ledger.js';
+
+export const views = {};    // name -> { render(params), enter?(params), after?(params), nav? }
+export const actions = {};  // data-act 名稱 -> fn(dataset, element)
+export const ui = {};       // 各畫面的暫存狀態（草稿、目前選的分頁）
+export const route = { name: 'home', params: {}, hash: null };
+
+export const $ = (s, el = document) => el.querySelector(s);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const money = L.money;
+
+export const byId = (table, id) => state[table].find(x => x.id === id);
+export const cat = id => byId('categories', id);
+export const mainOf = c => (c && c.parent_id ? cat(c.parent_id) : c);
+export const bySort = arr => [...arr].sort((a, b) => a.sort - b.sort || a.id - b.id);
+export const mains = kind => bySort(state.categories.filter(c => c.kind === kind && !c.parent_id));
+export const subsOf = id => bySort(state.categories.filter(c => c.parent_id === id));
+export const mainId = t => mainOf(cat(t.category_id))?.id ?? 0;
+export const catName = id => cat(id)?.name ?? '未分類';
+export const accName = id => byId('accounts', id)?.name ?? '（已刪除的帳戶）';
+export const liveAccounts = keep => bySort(state.accounts.filter(a => !a.archived || a.id === keep));
+
+const WD = '日一二三四五六';
+export const dayLabel = s => `${+s.slice(5, 7)}/${+s.slice(8)}（${WD[L.weekday(s)]}）`;
+export const monthLabel = s => `${s.slice(0, 4)} 年 ${+s.slice(5, 7)} 月`;
+export const rangeLabel = (mode, from, to) => mode === 'month' ? monthLabel(from) : mode === 'year' ? `${from.slice(0, 4)} 年` : `${from.replaceAll('-', '/')} – ${to.replaceAll('-', '/')}`;
+
+export function href(name, params = {}) {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '')).toString();
+  return `#/${name}${q ? '?' + q : ''}`;
+}
+export const go = (name, params) => { location.hash = href(name, params); };
+export const back = () => (history.length > 1 ? history.back() : go('home'));
+
+const NAV = [['home', '⌂', '首頁'], ['list', '☰', '明細'], ['reports', '◔', '報表'], ['accounts', '▤', '帳戶'], ['settings', '⚙', '設定']];
+
+export function render() {
+  const hash = location.hash || '#/home';
+  const [name, q] = hash.slice(2).split('?');
+  const view = views[name] || views.home;
+  const entering = hash !== route.hash;
+  Object.assign(route, { name: views[name] ? name : 'home', params: Object.fromEntries(new URLSearchParams(q || '')), hash });
+  if (entering) view.enter?.(route.params);
+  const app = $('#app');
+  app.className = view.nav ? '' : 'no-nav';
+  app.innerHTML = view.render(route.params) + (view.nav
+    ? `<nav class="nav">${NAV.map(([n, i, t]) => `<a href="#/${n}" class="${view.nav === n ? 'on' : ''}"><b>${i}</b>${t}</a>`).join('')}</nav>` : '');
+  if (entering) scrollTo(0, 0);
+  view.after?.(route.params);
+}
+
+export const topBar = (title, { left = '‹', leftAct = 'back', right = '', rightAct = '' } = {}) =>
+  `<div class="top"><button class="ibtn" data-act="${leftAct}" aria-label="返回">${left}</button><b>${esc(title)}</b>${right
+    ? `<button class="ibtn" data-act="${rightAct}">${right}</button>` : '<span class="ibtn ghost"></span>'}</div>`;
+
+export const seg = (path, options, value, act = 'set') =>
+  `<div class="seg">${options.map(([v, label]) => `<button class="${v === value ? 'on' : ''}" data-act="${act}" data-path="${path}" data-value="${v}">${label}</button>`).join('')}</div>`;
+
+// ── 交易列 ─────────────────────────────────────────
+export const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id);
+
+export function txRow(t) {
+  const c = cat(t.category_id), m = mainOf(c);
+  const transfer = t.type === 'transfer';
+  const title = transfer ? '轉帳' : c ? c.name : '未分類';
+  const where = transfer ? `${accName(t.account_id)} → ${accName(t.to_account_id)}` : accName(t.account_id);
+  const amount = transfer ? money(t.amount) : (t.type === 'expense' ? '-' : '+') + money(t.amount);
+  return `<button class="tx" data-act="edit" data-id="${t.id}"><div class="ico">${transfer ? '⇄' : esc(m?.icon || '📁')}</div>
+    <div class="t"><div>${esc(title)}</div><div>${esc(where)}${t.note ? '・' + esc(t.note) : ''}</div></div>
+    <div class="a num ${transfer ? '' : t.type === 'expense' ? 'exp' : 'inc'}">${amount}</div></button>`;
+}
+
+// 依日分組，每天一張卡片，標題列顯示當日小計
+export function txDays(txs) {
+  if (!txs.length) return '';
+  const days = new Map();
+  for (const t of txs) (days.get(t.date) || days.set(t.date, []).get(t.date)).push(t);
+  return [...days].map(([d, list]) => {
+    const s = L.totals(list);
+    return `<div class="day"><span>${d.slice(0, 4)}/${dayLabel(d)}</span><span class="num">${s.expense ? `<span class="exp">-${money(s.expense)}</span>` : ''}${s.income ? ` <span class="inc">+${money(s.income)}</span>` : ''}</span></div>
+      <div class="card list">${list.map(txRow).join('')}</div>`;
+  }).join('');
+}
+
+// ── 對話框 ─────────────────────────────────────────
+// fields: [{name, label, type: text|number|select|checkbox, value, options: [[value, label]], required}]
+// buttons: [{id, label, cls, novalidate}]；回傳 {button, values}，取消回傳 null
+export function ask({ title, text = '', fields = [], buttons = [{ id: 'ok', label: '儲存' }] }) {
+  const d = document.createElement('dialog');
+  const field = f => {
+    const a = `name="${f.name}" ${f.required ? 'required' : ''}`;
+    const input = f.type === 'select'
+      ? `<select ${a}>${f.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(f.value ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+      : f.type === 'checkbox' ? `<input type="checkbox" ${a} ${f.value ? 'checked' : ''}>`
+      : `<input type="${f.type || 'text'}" ${a} value="${esc(f.value ?? '')}" ${f.type === 'number' ? 'inputmode="numeric" step="1"' : 'autocomplete="off"'}>`;
+    return `<label class="fld"><span>${esc(f.label)}</span>${input}</label>`;
+  };
+  d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${fields.map(field).join('')}
+    <div style="margin-top:16px">${buttons.map(b => `<button class="btn ${b.cls || ''}" value="${b.id}" ${b.novalidate ? 'formnovalidate' : ''}>${esc(b.label)}</button>`).join('')}
+    <button class="btn alt" value="" formnovalidate>取消</button></div></form>`;
+  document.body.append(d);
+  d.showModal();
+  return new Promise(resolve => d.addEventListener('close', () => {
+    const form = $('form', d), values = {};
+    for (const f of fields) values[f.name] = f.type === 'checkbox' ? form.elements[f.name].checked : form.elements[f.name].value.trim();
+    d.remove();
+    resolve(d.returnValue ? { button: d.returnValue, values } : null);
+  }));
+}
+
+export const confirmBox = async (title, text, label, cls = '') => !!(await ask({ title, text, buttons: [{ id: 'ok', label, cls }] }));
+
+export function toast(msg) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: msg });
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2500);
+}
+
+export function download(filename, text, type) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type })), download: filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
