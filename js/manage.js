@@ -189,6 +189,7 @@ views.settings = {
         ${row('編輯分類', '›', 'data-act="go" data-to="categories"')}
         ${row('專案', `${state.projects.length} ›`, 'data-act="go" data-to="projects"')}
       </div>
+      <div class="card"><div class="lbl" style="margin-bottom:8px">外觀</div>${seg('', [['', '跟隨系統'], ['light', '淺色'], ['dark', '深色']], localStorage.theme || '', 'setTheme')}</div>
       <div class="day"><span>資料</span></div>
       <div class="card list">
         ${row('匯出備份', s.last_backup_at ? `上次 ${s.last_backup_at.slice(0, 10).replaceAll('-', '/')}` : '還沒備份過', 'data-act="backup"')}
@@ -201,6 +202,13 @@ views.settings = {
       <p class="note center">資料只存在這台裝置的瀏覽器裡，不會上傳。<br>清除瀏覽器資料或移除 App 前請先匯出備份。</p>`;
   },
 };
+// 外觀是這台裝置的偏好，放 localStorage 不進備份；index.html 開頭就套用，避免閃一下
+export function applyTheme() {
+  document.documentElement.dataset.theme = localStorage.theme || '';
+  // 手機狀態列顏色跟著頁面底色走
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--page').trim();
+}
+actions.setTheme = d => { localStorage.theme = d.value; applyTheme(); render(); };
 actions.setBudget = async () => {
   const r = await ask({ title: '每月預算', text: '填 0 表示不設預算。', fields: [{ name: 'v', label: '金額', type: 'number', value: state.settings.monthly_budget || 0 }] });
   if (!r) return;

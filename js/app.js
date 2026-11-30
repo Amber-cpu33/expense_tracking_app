@@ -4,7 +4,7 @@ import { state } from './db.js';
 import * as L from './ledger.js';
 import { views, actions, ui, route, render, $, esc, money, go, back, href, topBar, seg, txDays, byDateDesc,
   cat, mainOf, mains, subsOf, liveAccounts, bySort, byId, monthLabel, dayLabel, confirmBox, toast } from './ui.js';
-import './manage.js';
+import { applyTheme, ACCOUNT_TYPES } from './manage.js';
 import './reports.js';
 import './import-view.js';
 import './statement-view.js';
@@ -31,11 +31,12 @@ views.home = {
     const monthTxs = state.transactions.filter(t => L.inRange(t, m.from, m.to)).sort(byDateDesc);
     const s = L.totals(monthTxs), budget = state.settings.monthly_budget || 0, left = budget - s.expense;
     const per = (label, mode) => { const t = sumOf(mode); return `<div class="per"><span>${label}</span><span class="num"><span class="exp">-${money(t.expense)}</span>　<span class="inc">+${money(t.income)}</span></span></div>`; };
-    const ws = L.weekStart(day);
-    const week = [...Array(7)].map((_, i) => {
-      const d = L.addDays(ws, i), spent = L.totals(state.transactions.filter(t => t.date === d)).expense;
-      return `<button class="${d === day ? 'on' : ''}" data-act="set" data-path="home.day" data-value="${d}">${'一二三四五六日'[i]}<b class="num">${+d.slice(8)}</b><span class="dot">${spent ? '●' : '&nbsp;'}</span></button>`;
-    }).join('');
+    // 整個月的月曆，週一開頭；1 號前面補空格對齊星期
+    const week = [...'一二三四五六日'].map(w => `<span>${w}</span>`).join('') + '<i></i>'.repeat((L.weekday(m.from) + 6) % 7)
+      + [...Array(+m.to.slice(8))].map((_, i) => {
+        const d = L.addDays(m.from, i), spent = L.totals(monthTxs.filter(t => t.date === d)).expense;
+        return `<button class="${d === day ? 'on' : ''}" data-act="set" data-path="home.day" data-value="${d}"><b class="num">${i + 1}</b><span class="dot">${spent ? '●' : '&nbsp;'}</span></button>`;
+      }).join('');
     const lastBackup = state.settings.last_backup_at;
     // 沒備份過就從最早建立的那筆起算，不在剛記第一筆時就提醒
     const since = lastBackup || state.transactions.reduce((m, t) => (t.created_at < m ? t.created_at : m), new Date().toISOString());
@@ -83,7 +84,15 @@ views.entry = {
   },
   render() {
     const e = ui.entry, kind = e.type, total = e.acc + Number(e.cur || 0);
-    const accOpts = sel => liveAccounts(sel).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+    // 帳戶和分類一樣分兩層：先點類型，下面展開那個類型的帳戶。沒有帳戶的類型不顯示
+    const accPicker = (label, field) => {
+      const sel = byId('accounts', e[field]), live = liveAccounts(e[field]);
+      return `<div class="pager" style="margin:0 4px 6px"><span class="lbl">${label}</span></div>
+        <div class="mains">${Object.entries(ACCOUNT_TYPES).filter(([k]) => live.some(a => a.type === k)).map(([k, [name, icon]]) =>
+          `<button class="${sel?.type === k ? 'on' : ''}" data-act="pickAccType" data-field="${field}" data-type="${k}"><span>${icon}</span>${name}</button>`).join('')}</div>
+        ${sel ? `<div class="subs chips">${live.filter(a => a.type === sel.type).map(a =>
+          `<button class="chip ${a.id === sel.id ? 'on' : ''}" data-act="pickAcc" data-field="${field}" data-id="${a.id}">${esc(a.name)}</button>`).join('')}</div>` : '<div style="height:12px"></div>'}`;
+    };
     const selMain = mainOf(cat(e.category_id));
     const subs = selMain ? subsOf(selMain.id).filter(c => !c.hidden || c.id === e.category_id) : [];
     const cats = kind === 'transfer' ? '' : `
@@ -98,9 +107,9 @@ views.entry = {
       <div class="amt"><div class="lbl">${e.acc ? `<span class="num">${money(e.acc)} ＋ ${money(Number(e.cur || 0))}</span>` : '金額'}</div>
         <div class="big num ${kind === 'expense' ? 'exp' : kind === 'income' ? 'inc' : ''}">${money(total)}</div></div>
       ${cats}
+      ${accPicker(kind === 'transfer' ? '轉出帳戶' : '帳戶', 'account_id')}
+      ${kind === 'transfer' ? accPicker('轉入帳戶', 'to_account_id') : ''}
       <div class="card list" style="padding:4px 20px">
-        <label class="fld"><span>${kind === 'transfer' ? '轉出帳戶' : '帳戶'}</span><select data-bind="entry.account_id" data-num>${accOpts(e.account_id)}</select></label>
-        ${kind === 'transfer' ? `<label class="fld"><span>轉入帳戶</span><select data-bind="entry.to_account_id" data-num><option value="">請選擇</option>${accOpts(e.to_account_id)}</select></label>` : ''}
         <label class="fld"><span>日期</span><input type="date" data-bind="entry.date" value="${e.date}" required></label>
         <label class="fld"><span>專案</span><select data-bind="entry.project_id" data-num><option value="">無</option>${projects.map(p => `<option value="${p.id}" ${p.id === e.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <label class="fld"><span>備註</span><input data-bind="entry.note" value="${esc(e.note)}" placeholder="選填" autocomplete="off"></label>
@@ -128,6 +137,9 @@ actions.entryType = d => {
 // 選主分類時先帶入它的第一個子分類，少按一下；沒有子分類就記在主分類上
 actions.pickMain = d => { ui.entry.category_id = subsOf(+d.id).find(c => !c.hidden)?.id ?? +d.id; render(); };
 actions.pickSub = d => { ui.entry.category_id = +d.id; render(); };
+// 點類型時先帶入該類型的第一個帳戶，和選主分類的行為一致
+actions.pickAccType = d => { ui.entry[d.field] = liveAccounts().find(a => a.type === d.type)?.id ?? null; render(); };
+actions.pickAcc = d => { ui.entry[d.field] = +d.id; render(); };
 actions.saveTx = async () => {
   const e = ui.entry, amount = e.acc + Number(e.cur || 0), transfer = e.type === 'transfer';
   const err = !amount ? '請輸入金額' : !e.date ? '請選日期' : !e.account_id ? '請選帳戶'
@@ -232,6 +244,7 @@ window.addEventListener('hashchange', render);
 
 // ── 啟動 ───────────────────────────────────────────
 try {
+  applyTheme();
   await db.open();
   navigator.storage?.persist?.();
   // localStorage.noSW 是開發用開關，避免電腦上改檔後被快取擋住

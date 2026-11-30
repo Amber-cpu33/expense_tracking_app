@@ -1,10 +1,10 @@
-// 五種報表：分類占比、收支長條圖、分類趨勢、年度比較、餘額走勢
+// 五種報表：分類占比、收支長條圖、分類趨勢、同期比較、餘額走勢
 import { state } from './db.js';
 import * as L from './ledger.js';
 import { views, actions, ui, render, $, esc, money, go, href, seg, cat, mains, subsOf, mainId, bySort, rangeLabel } from './ui.js';
 import { rankRows } from './manage.js';
 
-const TABS = [['pie', '分類占比'], ['bars', '收支'], ['trend', '分類趨勢'], ['compare', '年度比較'], ['balance', '餘額走勢']];
+const TABS = [['pie', '分類占比'], ['bars', '收支'], ['trend', '分類趨勢'], ['compare', '同期比較'], ['balance', '餘額走勢']];
 const KINDS = [['expense', '支出'], ['income', '收入']];
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const palette = n => [...Array(n)].map((_, i) => css(`--c${i % 11 + 1}`));
@@ -85,7 +85,9 @@ const tabs = {
         <div><div class="lbl">每${{ day: '日', month: '月', year: '年' }[R.gran]}平均</div><div class="v num">${money(total / (bs.length || 1))}</div></div></div></div>`;
   },
   compare(R) {
-    const kind = ui.rep.kind, pf = L.addMonths(R.from, -12), pt = L.addMonths(R.to, -12);
+    // 月、年固定比去年同期；自訂時比較期間也讓使用者自己選，沒填就先帶去年同期
+    const kind = ui.rep.kind, custom = R.mode === 'custom', name = custom ? '比較期間' : '去年同期';
+    const pf = (custom && ui.rep.cfrom) || L.addMonths(R.from, -12), pt0 = (custom && ui.rep.cto) || L.addMonths(R.to, -12), pt = pt0 >= pf ? pt0 : pf;
     const sum = (from, to) => new Map(L.sumBy(inRange(from, to).filter(t => t.type === kind), mainId).map(r => [r.key, r.amount]));
     const cur = sum(R.from, R.to), prev = sum(pf, pt);
     const rows = [...new Set([...cur.keys(), ...prev.keys()])].map(k => ({ k, cur: cur.get(k) || 0, prev: prev.get(k) || 0 }))
@@ -93,12 +95,15 @@ const tabs = {
     const tc = rows.reduce((s, r) => s + r.cur, 0), tp = rows.reduce((s, r) => s + r.prev, 0);
     const delta = (c, p) => { const d = c - p; return `<td class="num ${d > 0 === (kind === 'expense') && d ? 'exp' : d ? 'inc' : ''}">${d > 0 ? '+' : ''}${Math.round(d).toLocaleString()}${p ? `<br><span class="mute">${d > 0 ? '+' : ''}${(d / p * 100).toFixed(0)}%</span>` : ''}</td>`; };
     pending = null;
-    return `<div class="card">${seg('rep.kind', KINDS, kind)}
-      ${rows.length ? `<table><tr><th>分類</th><th>本期</th><th>去年同期</th><th>增減</th></tr>
+    return `${custom ? `<div class="card list" style="padding:4px 20px">
+        <label class="fld"><span>比較開始</span><input type="date" data-bind="rep.cfrom" data-re value="${pf}"></label>
+        <label class="fld"><span>比較結束</span><input type="date" data-bind="rep.cto" data-re value="${pt}"></label></div>` : ''}
+      <div class="card">${seg('rep.kind', KINDS, kind)}
+      ${rows.length ? `<table><tr><th>分類</th><th>本期</th><th>${name}</th><th>增減</th></tr>
         ${rows.map(r => `<tr><td><a href="${href('list', { from: R.from, to: R.to, cat: r.k, type: kind, title: cat(r.k)?.name })}">${esc(cat(r.k)?.name ?? '未分類')}</a></td>
           <td class="num">${Math.round(r.cur).toLocaleString()}</td><td class="num">${Math.round(r.prev).toLocaleString()}</td>${delta(r.cur, r.prev)}</tr>`).join('')}
         <tr style="font-weight:700"><td>合計</td><td class="num">${Math.round(tc).toLocaleString()}</td><td class="num">${Math.round(tp).toLocaleString()}</td>${delta(tc, tp)}</tr></table>
-        <p class="note center">去年同期：${pf.replaceAll('-', '/')} – ${pt.replaceAll('-', '/')}，依增減金額排序</p>` : '<p class="empty">這段期間和去年同期都沒有紀錄</p>'}</div>`;
+        <p class="note center">${name}：${pf.replaceAll('-', '/')} – ${pt.replaceAll('-', '/')}，依增減金額排序</p>` : `<p class="empty">這段期間和${name}都沒有紀錄</p>`}</div>`;
   },
   balance(R) {
     const target = ui.rep.target, today = L.today();

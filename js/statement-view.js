@@ -28,14 +28,15 @@ async function readItems(file) {
 
 const sign = r => (r.amount > 0 ? 'expense' : 'income');
 // 分類預填，都只是建議，每筆可改：
-// 1. 以前匯入過同樣說明的消費，沿用最近一次的分類（改過一次，下次就記得）
+// 1. 以前匯入過同一個店名的消費，沿用最近一次的分類（改過一次，下次就記得）。
+//    店名存在 merchant 欄位，備註讓使用者自由改寫，兩者互不影響
 // 2. 一般消費用關鍵字猜；手續費、回饋、退貨依列的種類
 // 3. 都沒有就放其他支出
 const DEFAULT_CAT = { fee: '手續費', rebate: '回饋金', refund: '退款', spend: '其他支出' };
 const named = (kind, name) => name && state.categories.find(c => c.kind === kind && c.name === name && !c.hidden);
 function defaultCat(r) {
   const kind = sign(r);
-  const past = r.kind === 'spend' && state.transactions.findLast(t => t.type === kind && t.note === r.desc && byId('categories', t.category_id));
+  const past = r.kind === 'spend' && state.transactions.findLast(t => t.type === kind && t.merchant === r.desc && byId('categories', t.category_id));
   return (past ? past.category_id : (named(kind, r.kind === 'spend' && guessCategory(r.desc)) || named(kind, DEFAULT_CAT[r.kind]) || mains(kind)[0])?.id) ?? '';
 }
 const accountOf = ci => +ui.stmt.acct[ci] || 0;
@@ -55,7 +56,8 @@ views.statement = {
       return `<div class="row"><label class="pick"><input type="checkbox" data-bind="stmt.on.${i}" ${picked(x, i) ? 'checked' : ''}>
         <span><span class="num mute">${+x.date.slice(5, 7)}/${+x.date.slice(8)}</span>　${esc(x.desc)}${dup ? '<br><span class="note">可能已經記過（同帳戶同金額、日期相近）</span>' : ''}</span>
         <b class="num ${x.amount > 0 ? 'exp' : 'inc'}">${x.amount > 0 ? '-' : '+'}${money(Math.abs(x.amount))}</b></label>
-        <select data-bind="stmt.cat.${i}">${options(sign(x), s.cat[i])}</select></div>`;
+        <select data-bind="stmt.cat.${i}">${options(sign(x), s.cat[i])}</select>
+        <input type="text" data-bind="stmt.note.${i}" value="${esc(s.note[i])}" placeholder="備註" aria-label="備註" autocomplete="off"></div>`;
     };
     return `${topBar('帳單預覽')}
       <div class="card list" style="padding:8px 20px">
@@ -92,7 +94,7 @@ actions.stmtPick = async file => {
     if (!r.rows.length) throw new Error('讀不到消費明細，可能不是玉山或台新的帳單');
     const cards = [...new Set(r.rows.map(x => x.card))], saved = state.settings.statement_accounts || {};
     const credit = liveAccounts().filter(a => a.type === 'credit');
-    ui.stmt = { r, name: file.name, cards, on: [], cat: r.rows.map(defaultCat),
+    ui.stmt = { r, name: file.name, cards, on: [], cat: r.rows.map(defaultCat), note: r.rows.map(x => x.desc),
       // 上次這張卡記到哪個帳戶優先；只有一個信用卡帳戶就直接帶入
       acct: cards.map(c => (byId('accounts', saved[`${r.bank}|${c}`]) ? saved[`${r.bank}|${c}`] : credit.length === 1 ? credit[0].id : '')) };
   } catch (err) { toast(err.message || String(err)); }
@@ -107,7 +109,7 @@ actions.stmtRun = async () => {
   const now = new Date().toISOString();
   await db.saveMany('transactions', rows.map(({ x, i }) => ({
     date: x.date, type: sign(x), amount: Math.abs(x.amount), account_id: accountOf(s.cards.indexOf(x.card)), to_account_id: null,
-    category_id: +s.cat[i] || null, project_id: null, note: x.desc, currency: '', original_amount: null, created_at: now, updated_at: now,
+    category_id: +s.cat[i] || null, project_id: null, note: s.note[i].trim(), merchant: x.desc, currency: '', original_amount: null, created_at: now, updated_at: now,
   })));
   await db.setSetting('statement_accounts', { ...(state.settings.statement_accounts || {}), ...Object.fromEntries(s.cards.map((c, ci) => [`${s.r.bank}|${c}`, accountOf(ci)])) });
   ui.stmt = null;

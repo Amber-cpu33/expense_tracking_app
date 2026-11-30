@@ -72,12 +72,12 @@ typography:
     lineHeight: 1.5
   label:
     fontFamily: Noto Sans TC
-    fontSize: 13px
+    fontSize: 14px
     fontWeight: 400
     lineHeight: 1.4
   caption:
     fontFamily: Noto Sans TC
-    fontSize: 12px
+    fontSize: 13px
     fontWeight: 400
     lineHeight: 1.4
 rounded:
