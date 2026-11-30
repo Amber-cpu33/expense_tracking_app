@@ -192,8 +192,10 @@ views.settings = {
       <div class="day"><span>資料</span></div>
       <div class="card list">
         ${row('匯出備份', s.last_backup_at ? `上次 ${s.last_backup_at.slice(0, 10).replaceAll('-', '/')}` : '還沒備份過', 'data-act="backup"')}
+        ${row('自動備份', s.auto_backup_days ? `每 ${s.auto_backup_days} 天 ›` : '關閉 ›', 'data-act="setAutoBackup"')}
         <label class="row"><span>從備份還原</span><span class="e">選擇檔案 ›</span><input type="file" accept=".json,application/json" hidden data-file="restore"></label>
         ${row('匯入 CWMoney CSV', '›', 'data-act="go" data-to="import"')}
+        ${row('匯入信用卡帳單 PDF', '›', 'data-act="go" data-to="statement"')}
         ${row('匯出 CSV', `${state.transactions.length.toLocaleString()} 筆 ›`, 'data-act="exportCsv"')}
       </div>
       <p class="note center">資料只存在這台裝置的瀏覽器裡，不會上傳。<br>清除瀏覽器資料或移除 App 前請先匯出備份。</p>`;
@@ -203,6 +205,13 @@ actions.setBudget = async () => {
   const r = await ask({ title: '每月預算', text: '填 0 表示不設預算。', fields: [{ name: 'v', label: '金額', type: 'number', value: state.settings.monthly_budget || 0 }] });
   if (!r) return;
   await db.setSetting('monthly_budget', Math.max(0, Math.round(Number(r.values.v) || 0)));
+  render();
+};
+actions.setAutoBackup = async () => {
+  const r = await ask({ title: '自動備份', text: '開啟 App 時若超過這個天數沒備份，會自動下載一份備份檔到手機的下載資料夾。請確認手機的雲端同步有包含下載資料夾。填 0 表示關閉。',
+    fields: [{ name: 'v', label: '每幾天', type: 'number', value: state.settings.auto_backup_days || 0 }] });
+  if (!r) return;
+  await db.setSetting('auto_backup_days', Math.max(0, Math.round(Number(r.values.v) || 0)));
   render();
 };
 const stamp = () => L.today().replaceAll('-', '');

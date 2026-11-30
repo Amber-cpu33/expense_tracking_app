@@ -1,9 +1,10 @@
 // 離線快取：先回快取、背景抓新版，下次開啟就是新的。
 // 改了任何檔案都要把 CACHE 版號加一，舊快取才會清掉。
-const CACHE = 'bookkeeping-v1';
+const CACHE = 'bookkeeping-v4';
 const FILES = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'vendor/chart.umd.js',
   'js/app.js', 'js/ui.js', 'js/db.js', 'js/ledger.js', 'js/default-categories.js', 'js/manage.js', 'js/reports.js',
-  'js/import-view.js', 'js/cwmoney-import.js', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'js/import-view.js', 'js/cwmoney-import.js', 'js/statement-view.js', 'js/card-statement.js',
+  'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

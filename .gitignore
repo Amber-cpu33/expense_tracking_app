@@ -1,4 +1,6 @@
 # 個人帳務資料與截圖，絕不進版控（repo 會公開部署到 GitHub Pages）
+sample/
+*.pdf
 *.csv
 *.jpg
 *.jpeg

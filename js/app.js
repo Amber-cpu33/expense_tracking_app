@@ -7,6 +7,7 @@ import { views, actions, ui, route, render, $, esc, money, go, back, href, topBa
 import './manage.js';
 import './reports.js';
 import './import-view.js';
+import './statement-view.js';
 
 // ── 共用動作 ───────────────────────────────────────
 const setPath = (path, value) => {
@@ -236,6 +237,9 @@ try {
   // localStorage.noSW 是開發用開關，避免電腦上改檔後被快取擋住
   if ('serviceWorker' in navigator && isSecureContext && !localStorage.noSW) navigator.serviceWorker.register('sw.js');
   render();
+  // 網頁不能在背景跑，所以「定期」是開 App 時到期就下載一份；離開手機靠手機本身的雲端同步
+  const every = state.settings.auto_backup_days, last = state.settings.last_backup_at;
+  if (every && state.transactions.length && (!last || Date.now() - new Date(last) > every * 864e5)) actions.backup();
 } catch (err) {
   $('#app').innerHTML = `<p class="empty">無法開啟資料庫：${esc(err?.message || err)}</p>`;
   throw err;
