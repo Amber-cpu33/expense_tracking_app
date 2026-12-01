@@ -197,6 +197,7 @@ views.list = {
       ${searching ? topBar(title, acc ? { right: '✎', rightAct: 'editAccount' } : {}) : `<div class="top"><button class="ibtn" data-act="listMonth" data-n="-1" aria-label="上個月">‹</button><h1>${monthLabel(ui.list.month)}</h1><button class="ibtn" data-act="listMonth" data-n="1" aria-label="下個月">›</button></div>`}
       <search><form class="card list" data-act="search" style="padding:4px 20px"><details ${p.open ? 'open' : ''}><summary>⌕ 搜尋與篩選</summary>
         <label class="fld"><span>關鍵字</span><input type="search" name="q" value="${esc(p.q)}" placeholder="備註或分類" autocomplete="off" enterkeyhint="search"></label>
+        ${p.account ? `<label class="fld"><span>期間</span><select name="cycle">${opt('', '自訂（用下面日期）', p.cycle)}${Array.from({ length: 31 }, (_, i) => opt(i + 1, i ? `每月 ${i + 1} 號到次月 ${i} 號` : '每月 1 號到月底', p.cycle)).join('')}</select></label>` : ''}
         <label class="fld"><span>開始</span><input type="date" name="from" value="${esc(p.from)}"></label>
         <label class="fld"><span>結束</span><input type="date" name="to" value="${esc(p.to)}"></label>
         <label class="fld"><span>類型</span><select name="type">${opt('', '全部', p.type)}${opt('expense', '支出', p.type)}${opt('income', '收入', p.type)}${opt('transfer', '轉帳', p.type)}</select></label>
@@ -218,10 +219,12 @@ views.list = {
 actions.listMonth = d => { ui.list.month = L.shiftAnchor('month', ui.list.month, +d.n); render(); };
 actions.listMore = () => { ui.list.limit += 300; render(); };
 actions.search = values => {
+  // 選了每月週期就依今天算出當期，蓋過開始／結束
+  if (values.cycle) Object.assign(values, L.cycleRange(+values.cycle, L.today()));
   if (route.params.account && values.account === route.params.account)
     try {
       const ranges = JSON.parse(localStorage.accountRanges || '{}');
-      ranges[values.account] = { from: values.from, to: values.to };
+      ranges[values.account] = values.cycle ? { day: +values.cycle } : { from: values.from, to: values.to };
       localStorage.accountRanges = JSON.stringify(ranges);
     } catch {}
   go('list',{ ...values, open: FILTER_KEYS.some(k => values[k]) ? 1 : '' });

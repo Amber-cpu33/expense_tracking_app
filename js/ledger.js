@@ -53,6 +53,14 @@ export function shiftAnchor(mode, anchor, n) {
   return addMonths(monthStart(anchor), n);
 }
 
+// 帳單週期：每月 day 號到次月 day-1 號（day=1 就是整月），回傳包含 today 的那一期；該月沒有 day 號時用月底
+export function cycleRange(day, today) {
+  const on = m => m.slice(0, 8) + pad(Math.min(day, +monthEnd(m).slice(8)));
+  let from = on(monthStart(today));
+  if (from > today) from = on(addMonths(monthStart(today), -1));
+  return { from, to: addDays(on(addMonths(monthStart(from), 1)), -1) };
+}
+
 export const inRange = (tx, from, to) => (!from || tx.date >= from) && (!to || tx.date <= to);
 
 // 收支不含轉帳；轉帳只影響帳戶餘額

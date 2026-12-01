@@ -51,3 +51,10 @@ test('money', () => {
   assert.equal(L.money(12345), '$12,345');
   assert.equal(L.money(-899), '-$899');
 });
+
+test('cycleRange：每月 N 號起的帳單週期', () => {
+  assert.deepEqual(L.cycleRange(17, '2026-12-01'), { from: '2026-11-17', to: '2026-12-16' });
+  assert.deepEqual(L.cycleRange(17, '2026-12-17'), { from: '2026-12-17', to: '2027-01-16' });
+  assert.deepEqual(L.cycleRange(1, '2026-02-10'), { from: '2026-02-01', to: '2026-02-28' });
+  assert.deepEqual(L.cycleRange(31, '2026-02-28'), { from: '2026-02-28', to: '2026-03-30' });
+});

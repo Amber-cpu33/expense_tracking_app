@@ -101,11 +101,15 @@ views.accounts = {
   nav: 'accounts',
   render() {
     const bal = L.balances(state.accounts, state.transactions), nw = L.netWorth(bal);
-    // 帳戶明細的期間：每個帳戶各自記上次改的期間，沒改過就是當月（存在這台裝置，不進備份）
+    // 帳戶明細的期間：每個帳戶各自記，{day} 是每月 day 號起的週期（依今天推算當期），{from,to} 是固定日期；
+    // 沒設過就是整月週期。存在這台裝置，不進備份
     let ranges = {};
     try { ranges = JSON.parse(localStorage.accountRanges) || {}; } catch {}
-    const month = L.periodRange('month', L.monthStart(L.today()));
-    const row = a => `<div class="tx"><a class="tx" style="flex:1;min-width:0;padding:0" href="${href('list', { account: a.id, from: (ranges[a.id] || month).from, to: (ranges[a.id] || month).to })}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
+    const link = a => {
+      const r = ranges[a.id] || { day: 1 };
+      return href('list', { account: a.id, cycle: r.day, ...(r.day ? L.cycleRange(r.day, L.today()) : r) });
+    };
+    const row = a => `<div class="tx"><a class="tx" style="flex:1;min-width:0;padding:0" href="${link(a)}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
       <div class="t"><div>${esc(a.name)}</div><div>初始資產 ${money(a.initial_balance || 0)}</div></div>
       <div class="a num ${bal.get(a.id) < 0 ? 'exp' : ''}">${money(bal.get(a.id))}</div></a>
       <button class="ibtn" style="background:var(--page)" data-act="editAccount" data-id="${a.id}" aria-label="編輯 ${esc(a.name)}">✎</button></div>`;
