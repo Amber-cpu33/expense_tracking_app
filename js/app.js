@@ -43,7 +43,7 @@ views.home = {
     const backupDue = state.transactions.length && Date.now() - new Date(since) > 30 * 864e5;
     return `
       <div class="top"><button class="ibtn" data-act="homeMonth" data-n="-1" aria-label="上個月">‹</button>
-        <b data-act="homeToday">${monthLabel(day)}</b>
+        <h1><button data-act="homeToday">${monthLabel(day)}</button></h1>
         <button class="ibtn" data-act="homeMonth" data-n="1" aria-label="下個月">›</button></div>
       <div class="card">
         <div class="lbl">本月支出</div><div class="big exp num">${money(s.expense)}</div>
@@ -194,9 +194,9 @@ views.list = {
     const acc = p.account && byId('accounts', +p.account);
     const title = acc ? acc.name : p.title || (searching ? '搜尋結果' : '明細');
     return `
-      ${searching ? topBar(title, acc ? { right: '✎', rightAct: 'editAccount' } : {}) : `<div class="top"><button class="ibtn" data-act="listMonth" data-n="-1" aria-label="上個月">‹</button><b>${monthLabel(ui.list.month)}</b><button class="ibtn" data-act="listMonth" data-n="1" aria-label="下個月">›</button></div>`}
-      <form class="card list" data-act="search" style="padding:4px 20px"><details ${p.open ? 'open' : ''}><summary>⌕ 搜尋與篩選</summary>
-        <label class="fld"><span>關鍵字</span><input name="q" value="${esc(p.q)}" placeholder="備註或分類" autocomplete="off"></label>
+      ${searching ? topBar(title, acc ? { right: '✎', rightAct: 'editAccount' } : {}) : `<div class="top"><button class="ibtn" data-act="listMonth" data-n="-1" aria-label="上個月">‹</button><h1>${monthLabel(ui.list.month)}</h1><button class="ibtn" data-act="listMonth" data-n="1" aria-label="下個月">›</button></div>`}
+      <search><form class="card list" data-act="search" style="padding:4px 20px"><details ${p.open ? 'open' : ''}><summary>⌕ 搜尋與篩選</summary>
+        <label class="fld"><span>關鍵字</span><input type="search" name="q" value="${esc(p.q)}" placeholder="備註或分類" autocomplete="off" enterkeyhint="search"></label>
         <label class="fld"><span>開始</span><input type="date" name="from" value="${esc(p.from)}"></label>
         <label class="fld"><span>結束</span><input type="date" name="to" value="${esc(p.to)}"></label>
         <label class="fld"><span>類型</span><select name="type">${opt('', '全部', p.type)}${opt('expense', '支出', p.type)}${opt('income', '收入', p.type)}${opt('transfer', '轉帳', p.type)}</select></label>
@@ -206,7 +206,7 @@ views.list = {
         <label class="fld"><span>金額下限</span><input name="min" inputmode="numeric" value="${esc(p.min)}"></label>
         <label class="fld"><span>金額上限</span><input name="max" inputmode="numeric" value="${esc(p.max)}"></label>
         <div style="padding:12px 0"><button class="btn">搜尋</button></div>
-      </details></form>
+      </details></form></search>
       <div class="card" style="padding:14px 20px"><div class="lbl">共 <span class="num">${txs.length.toLocaleString()}</span> 筆</div>
         <div class="split" style="margin-top:8px"><div><div class="lbl">支出</div><div class="v exp num">${money(s.expense)}</div></div>
         <div><div class="lbl">收入</div><div class="v inc num">${money(s.income)}</div></div></div></div>
@@ -217,7 +217,15 @@ views.list = {
 };
 actions.listMonth = d => { ui.list.month = L.shiftAnchor('month', ui.list.month, +d.n); render(); };
 actions.listMore = () => { ui.list.limit += 300; render(); };
-actions.search = values => go('list', { ...values, open: FILTER_KEYS.some(k => values[k]) ? 1 : '' });
+actions.search = values => {
+  if (route.params.account && values.account === route.params.account)
+    try {
+      const ranges = JSON.parse(localStorage.accountRanges || '{}');
+      ranges[values.account] = { from: values.from, to: values.to };
+      localStorage.accountRanges = JSON.stringify(ranges);
+    } catch {}
+  go('list',{ ...values, open: FILTER_KEYS.some(k => values[k]) ? 1 : '' });
+};
 
 // ── 事件委派 ───────────────────────────────────────
 document.addEventListener('click', e => {

@@ -6,7 +6,14 @@ import { rankRows } from './manage.js';
 
 const TABS = [['pie', '分類占比'], ['bars', '收支'], ['trend', '分類趨勢'], ['compare', '同期比較'], ['balance', '餘額走勢']];
 const KINDS = [['expense', '支出'], ['income', '收入']];
-const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// 顏色變數是 light-dark()，直接讀只拿到原字串；套到元素的 color 上才會算出目前外觀的實際顏色
+const css = n => {
+  const probe = document.body.appendChild(document.createElement('i'));
+  probe.style.color = `var(${n})`;
+  const c = getComputedStyle(probe).color;
+  probe.remove();
+  return c;
+};
 const palette = n => [...Array(n)].map((_, i) => css(`--c${i % 11 + 1}`));
 let chart, pending; // render() 算好圖表設定放 pending，after() 再畫
 
@@ -135,7 +142,7 @@ views.reports = {
     const R = range();
     pending = null;
     const body = tabs[ui.rep.tab](R, p);
-    return `<div class="top"><span class="ibtn ghost"></span><b>報表</b><span class="ibtn ghost"></span></div>
+    return `<div class="top"><span class="ibtn ghost"></span><h1>報表</h1><span class="ibtn ghost"></span></div>
       <div class="tabs">${TABS.map(([k, label]) => `<button class="chip ${k === ui.rep.tab ? 'on' : ''}" data-act="repTab" data-value="${k}">${label}</button>`).join('')}</div>
       ${periodBar(R)}${body}`;
   },
@@ -147,7 +154,7 @@ views.reports = {
     const { onPick, ...config } = pending;
     Chart.defaults.color = css('--mute');
     Chart.defaults.borderColor = css('--line');
-    Chart.defaults.font.family = css('--font');
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
     const cartesian = config.type !== 'doughnut';
     chart = new Chart(cv, { ...config, options: {
       responsive: true, maintainAspectRatio: false, animation: matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 200 },

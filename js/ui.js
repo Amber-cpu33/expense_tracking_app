@@ -14,7 +14,7 @@ export const money = L.money;
 export const byId = (table, id) => state[table].find(x => x.id === id);
 export const cat = id => byId('categories', id);
 export const mainOf = c => (c && c.parent_id ? cat(c.parent_id) : c);
-export const bySort = arr => [...arr].sort((a, b) => a.sort - b.sort || a.id - b.id);
+export const bySort = arr => arr.toSorted((a, b) => a.sort - b.sort || a.id - b.id);
 export const mains = kind => bySort(state.categories.filter(c => c.kind === kind && !c.parent_id));
 export const subsOf = id => bySort(state.categories.filter(c => c.parent_id === id));
 export const mainId = t => mainOf(cat(t.category_id))?.id ?? 0;
@@ -46,17 +46,20 @@ export function render() {
   const app = $('#app');
   app.className = view.nav ? '' : 'no-nav';
   app.innerHTML = view.render(route.params) + (view.nav
-    ? `<nav class="nav">${NAV.map(([n, i, t]) => `<a href="#/${n}" class="${view.nav === n ? 'on' : ''}"><b>${i}</b>${t}</a>`).join('')}</nav>` : '');
+    ? `<nav class="nav">${NAV.map(([n, i, t]) => `<a href="#/${n}" class="${view.nav === n ? 'on' : ''}" ${view.nav === n ? 'aria-current="page"' : ''}><b aria-hidden="true">${i}</b>${t}</a>`).join('')}</nav>` : '');
+  // 單頁 App 換畫面時同步分頁標題，螢幕報讀會念
+  document.title = `${$('.top h1', app)?.textContent || '記帳'}｜記帳`;
   if (entering) scrollTo(0, 0);
   view.after?.(route.params);
 }
 
 export const topBar = (title, { left = '‹', leftAct = 'back', right = '', rightAct = '' } = {}) =>
-  `<div class="top"><button class="ibtn" data-act="${leftAct}" aria-label="返回">${left}</button><b>${esc(title)}</b>${right
-    ? `<button class="ibtn" data-act="${rightAct}">${right}</button>` : '<span class="ibtn ghost"></span>'}</div>`;
+  `<div class="top"><button class="ibtn" data-act="${leftAct}" aria-label="返回">${left}</button><h1>${esc(title)}</h1>${right
+    ? `<button class="ibtn" data-act="${rightAct}" aria-label="${ICON_LABEL[right] || ''}">${right}</button>` : '<span class="ibtn ghost"></span>'}</div>`;
+const ICON_LABEL = { '✎': '編輯', '🗑': '刪除', '＋': '新增' };
 
 export const seg = (path, options, value, act = 'set') =>
-  `<div class="seg">${options.map(([v, label]) => `<button class="${v === value ? 'on' : ''}" data-act="${act}" data-path="${path}" data-value="${v}">${label}</button>`).join('')}</div>`;
+  `<div class="seg">${options.map(([v, label]) => `<button class="${v === value ? 'on' : ''}" aria-pressed="${v === value}" data-act="${act}" data-path="${path}" data-value="${v}">${label}</button>`).join('')}</div>`;
 
 // ── 交易列 ─────────────────────────────────────────
 export const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id);
@@ -89,6 +92,9 @@ export function txDays(txs) {
 // buttons: [{id, label, cls, novalidate}]；回傳 {button, values}，取消回傳 null
 export function ask({ title, text = '', fields = [], buttons = [{ id: 'ok', label: '儲存' }] }) {
   const d = document.createElement('dialog');
+  d.setAttribute('aria-labelledby', 'dlg-title');
+  // 沒有輸入欄的確認框點外面就關；有輸入欄的不行，免得誤觸丟掉打好的字
+  if (!fields.length) d.setAttribute('closedby', 'any');
   const field = f => {
     const a = `name="${f.name}" ${f.required ? 'required' : ''}`;
     const input = f.type === 'select'
@@ -97,9 +103,11 @@ export function ask({ title, text = '', fields = [], buttons = [{ id: 'ok', labe
       : `<input type="${f.type || 'text'}" ${a} value="${esc(f.value ?? '')}" ${f.type === 'number' ? 'inputmode="numeric" step="1"' : 'autocomplete="off"'}>`;
     return `<label class="fld"><span>${esc(f.label)}</span>${input}</label>`;
   };
-  d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${fields.map(field).join('')}
+  // 危險操作（刪除）讓「取消」先拿到焦點，按 Enter 不會直接刪
+  const danger = buttons.some(b => b.cls === 'danger');
+  d.innerHTML = `<form method="dialog"><h1 id="dlg-title">${esc(title)}</h1>${text ? `<p>${esc(text)}</p>` : ''}${fields.map(field).join('')}
     <div style="margin-top:16px">${buttons.map(b => `<button class="btn ${b.cls || ''}" value="${b.id}" ${b.novalidate ? 'formnovalidate' : ''}>${esc(b.label)}</button>`).join('')}
-    <button class="btn alt" value="" formnovalidate>取消</button></div></form>`;
+    <button class="btn alt" value="" formnovalidate ${danger ? 'autofocus' : ''}>取消</button></div></form>`;
   document.body.append(d);
   d.showModal();
   return new Promise(resolve => d.addEventListener('close', () => {
@@ -112,11 +120,14 @@ export function ask({ title, text = '', fields = [], buttons = [{ id: 'ok', labe
 
 export const confirmBox = async (title, text, label, cls = '') => !!(await ask({ title, text, buttons: [{ id: 'ok', label, cls }] }));
 
+// 提示訊息共用一個常駐的 role=status 區塊：要先存在於頁面上，換內容時螢幕報讀才會念
+let toastTimer;
 export function toast(msg) {
-  document.querySelectorAll('.toast').forEach(t => t.remove());
-  const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: msg });
-  document.body.append(t);
-  setTimeout(() => t.remove(), 2500);
+  const t = $('#toast') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast', role: 'status' }));
+  t.textContent = msg;
+  t.className = 'toast';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ''; t.textContent = ''; }, 2500);
 }
 
 export function download(filename, text, type) {

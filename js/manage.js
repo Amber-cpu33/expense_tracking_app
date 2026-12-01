@@ -101,7 +101,11 @@ views.accounts = {
   nav: 'accounts',
   render() {
     const bal = L.balances(state.accounts, state.transactions), nw = L.netWorth(bal);
-    const row = a => `<div class="tx"><a class="tx" style="flex:1;min-width:0;padding:0" href="${href('list', { account: a.id })}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
+    // 帳戶明細的期間：每個帳戶各自記上次改的期間，沒改過就是當月（存在這台裝置，不進備份）
+    let ranges = {};
+    try { ranges = JSON.parse(localStorage.accountRanges) || {}; } catch {}
+    const month = L.periodRange('month', L.monthStart(L.today()));
+    const row = a => `<div class="tx"><a class="tx" style="flex:1;min-width:0;padding:0" href="${href('list', { account: a.id, from: (ranges[a.id] || month).from, to: (ranges[a.id] || month).to })}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
       <div class="t"><div>${esc(a.name)}</div><div>初始資產 ${money(a.initial_balance || 0)}</div></div>
       <div class="a num ${bal.get(a.id) < 0 ? 'exp' : ''}">${money(bal.get(a.id))}</div></a>
       <button class="ibtn" style="background:var(--page)" data-act="editAccount" data-id="${a.id}" aria-label="編輯 ${esc(a.name)}">✎</button></div>`;
@@ -109,7 +113,7 @@ views.accounts = {
       <div class="card list">${list.map(row).join('')}</div>`;
     const live = bySort(state.accounts.filter(a => !a.archived)), archived = bySort(state.accounts.filter(a => a.archived));
     return `
-      <div class="top"><span class="ibtn ghost"></span><b>帳戶</b><button class="ibtn" data-act="addAccount" aria-label="新增帳戶">＋</button></div>
+      <div class="top"><span class="ibtn ghost"></span><h1>帳戶</h1><button class="ibtn" data-act="addAccount" aria-label="新增帳戶">＋</button></div>
       <div class="card"><div class="lbl">淨資產</div><div class="big num" style="color:var(--hero)">${money(nw.net)}</div>
         <div class="split"><div><div class="lbl">資產</div><div class="v inc num">${money(nw.assets)}</div></div>
         <div><div class="lbl">負債</div><div class="v exp num">${money(nw.debts)}</div></div></div></div>
@@ -183,7 +187,7 @@ views.settings = {
   render() {
     const s = state.settings;
     const row = (label, right, attrs) => `<button class="row" ${attrs}><span>${label}</span><span class="e">${right}</span></button>`;
-    return `<div class="top"><span class="ibtn ghost"></span><b>設定</b><span class="ibtn ghost"></span></div>
+    return `<div class="top"><span class="ibtn ghost"></span><h1>設定</h1><span class="ibtn ghost"></span></div>
       <div class="card list">
         ${row('每月預算', `<span class="num">${s.monthly_budget ? money(s.monthly_budget) : '未設定'}</span> ›`, 'data-act="setBudget"')}
         ${row('編輯分類', '›', 'data-act="go" data-to="categories"')}
@@ -204,11 +208,12 @@ views.settings = {
 };
 // 外觀是這台裝置的偏好，放 localStorage 不進備份；index.html 開頭就套用，避免閃一下
 export function applyTheme() {
-  document.documentElement.dataset.theme = localStorage.theme || '';
-  // 手機狀態列顏色跟著頁面底色走
-  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--page').trim();
+  document.querySelector('meta[name="color-scheme"]').content = localStorage.theme || 'light dark';
+  // 手機狀態列顏色跟著頁面底色走；--page 是 light-dark()，要讀 body 算好的顏色
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
 }
-actions.setTheme = d => { localStorage.theme = d.value; applyTheme(); render(); };
+actions.setTheme = d => { d.value ? localStorage.theme = d.value : localStorage.removeItem('theme'); applyTheme(); render(); };
+window.addEventListener('storage', e => e.key === 'theme' && applyTheme());
 actions.setBudget = async () => {
   const r = await ask({ title: '每月預算', text: '填 0 表示不設預算。', fields: [{ name: 'v', label: '金額', type: 'number', value: state.settings.monthly_budget || 0 }] });
   if (!r) return;
@@ -240,7 +245,7 @@ actions.restore = async file => {
 const TYPE_LABEL = { expense: '支出', income: '收入', transfer: '轉帳' };
 actions.exportCsv = () => {
   const q = v => `"${String(v ?? '').replaceAll('"', '""')}"`;
-  const lines = [...state.transactions].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id)).map(t => {
+  const lines = state.transactions.toSorted((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id)).map(t => {
     const c = cat(t.category_id), m = mainOf(c);
     return [t.date.replaceAll('-', '/'), TYPE_LABEL[t.type], m?.name, c?.parent_id ? c.name : '', accName(t.account_id),
       t.to_account_id ? accName(t.to_account_id) : '', byId('projects', t.project_id)?.name, t.amount, t.note, t.currency, t.original_amount].map(q).join(',');

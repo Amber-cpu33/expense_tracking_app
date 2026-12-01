@@ -1,8 +1,11 @@
 /* token 取自 DESIGN.md，畫面只用變數 */
 :root{
-  --page:#f7f1e8; --card:#fff; --ink:#1c1b1a; --body:#4a4741; --mute:#6f6a63;
-  --primary:#39221e; --on-primary:#fff; --pale:#f0e6d6; --line:#efe7da;
-  --expense:#b23a2e; --income:#2a62b8; --hero:var(--ink);
+  /* light-dark(淺色, 深色)：跟著 color-scheme 走，外觀設定改的是 index.html 的 <meta name="color-scheme"> */
+  --page:light-dark(#f7f1e8,#19191c); --card:light-dark(#fff,#26221f); --ink:light-dark(#1c1b1a,#f3ece0);
+  --body:light-dark(#4a4741,#cfc6b8); --mute:light-dark(#6f6a63,#a39a8d);
+  --primary:light-dark(#39221e,#ddaa61); --on-primary:light-dark(#fff,#1c1b1a);
+  --pale:light-dark(#f0e6d6,#3a2f27); --line:light-dark(#efe7da,#332c26);
+  --expense:light-dark(#b23a2e,#ff8a7a); --income:light-dark(#2a62b8,#8db6ff); --hero:light-dark(#1c1b1a,#ddaa61);
   --c1:#af751b; --c2:#6b443d; --c3:#5c6f5d; --c4:#ddaa61; --c5:#849671; --c6:#b5654a;
   --c7:#8c7a5b; --c8:#3f5a6b; --c9:#c9a38a; --c10:#7a4e6b; --c11:#9aa5a0;
   --r-card:24px; --r-pill:999px; --r-sm:12px;
@@ -10,20 +13,9 @@
   --m-state:120ms ease-out; --m-enter:200ms cubic-bezier(.2,0,0,1);
   --font:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
   color-scheme:light dark;
+  &:has(> head > meta[name="color-scheme"][content="light"]){color-scheme:light}
+  &:has(> head > meta[name="color-scheme"][content="dark"]){color-scheme:dark}
 }
-/* 深色有兩個入口：跟隨系統（沒指定外觀時），或設定頁指定深色。兩段的值要一起改 */
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
-  --page:#19191c; --card:#26221f; --ink:#f3ece0; --body:#cfc6b8; --mute:#a39a8d;
-  --primary:#ddaa61; --on-primary:#1c1b1a; --pale:#3a2f27; --line:#332c26;
-  --expense:#ff8a7a; --income:#8db6ff; --hero:#ddaa61;
-}}
-:root[data-theme=dark]{
-  --page:#19191c; --card:#26221f; --ink:#f3ece0; --body:#cfc6b8; --mute:#a39a8d;
-  --primary:#ddaa61; --on-primary:#1c1b1a; --pale:#3a2f27; --line:#332c26;
-  --expense:#ff8a7a; --income:#8db6ff; --hero:#ddaa61;
-}
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 *{box-sizing:border-box;margin:0}
@@ -44,7 +36,7 @@ a{color:inherit;text-decoration:none}
 .empty{text-align:center;color:var(--mute);padding:32px 0;font-size:14px}
 
 .top{display:flex;align-items:center;justify-content:space-between;gap:var(--s-sm);padding:var(--s-md) var(--s-xs)}
-.top b{font-size:18px;font-weight:700;line-height:1.3;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top h1{font-size:18px;font-weight:700;line-height:1.3;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ibtn{width:var(--touch);height:var(--touch);border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:18px;flex:none;transition:opacity var(--m-state)}
 .ibtn:active,.btn:active,.keys button:active{opacity:.6}
 .ibtn.ghost{background:none;pointer-events:none}
@@ -106,7 +98,9 @@ a{color:inherit;text-decoration:none}
 .fld{display:flex;justify-content:space-between;align-items:center;gap:var(--s-md);padding:6px 0;border-top:1px solid var(--line);font-size:15px;min-height:var(--touch)}
 .fld:first-child{border-top:0}
 .fld>span:first-child{color:var(--body);flex:none}
-.fld input,.fld select{border:0;background:none;text-align:right;font-weight:600;flex:1;min-width:0;padding:8px 0;outline:0}
+.fld input,.fld select{border:0;background:none;text-align:right;font-weight:600;flex:1;min-width:0;padding:8px 0}
+/* 欄位沒有邊框，拿鍵盤移動時要有看得見的焦點框 */
+:where(button,a,input,select,summary):focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:4px}
 .fld select{direction:rtl}
 .fld input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:var(--primary)}
 details>summary{color:var(--body);font-size:14px;padding:10px 0;cursor:pointer}
@@ -160,8 +154,10 @@ th:first-child,td:first-child{text-align:left}
 .pick>span{flex:1;min-width:0;font-size:14px}
 
 dialog{border:0;border-radius:var(--r-card);background:var(--card);color:var(--ink);padding:var(--s-xl);width:min(420px,calc(100vw - 32px));box-shadow:0 12px 40px rgba(0,0,0,.25);animation:enter var(--m-enter)}
-dialog::backdrop{background:rgba(0,0,0,.4)}
-dialog h2{font-size:18px;margin-bottom:var(--s-md)}
+/* 對話框開著時，滑動不要捲到後面的頁面 */
+dialog:modal{overscroll-behavior:contain}
+dialog::backdrop{background:rgba(0,0,0,.4);overflow:hidden;overscroll-behavior:contain}
+dialog h1{font-size:18px;margin-bottom:var(--s-md)}
 dialog p{color:var(--body);margin-bottom:var(--s-lg);white-space:pre-line}
 dialog .btn{margin-top:var(--s-sm)}
 .toast{position:fixed;left:50%;bottom:170px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 18px;border-radius:var(--r-pill);font-size:14px;z-index:9;animation:enter var(--m-enter);max-width:90vw}
