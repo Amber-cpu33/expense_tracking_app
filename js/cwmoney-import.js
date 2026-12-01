@@ -61,7 +61,7 @@ export function convert(rows) {
       const pool = pools.get(key) || pools.set(key, { expense: [], income: [] }).get(key);
       pool[r.kind].push(r);
     } else if (r.transfer && r.amount === 0) dropped++; // 金額 0 的手續費列
-    else txs.push(plain(r));                             // 一般收支，以及大於 0 的手續費（算支出）
+    else txs.push(r.transfer ? { ...plain(r), feeKey: `${r.date}|${r.updated}|${r.account}` } : plain(r)); // 一般收支，以及大於 0 的手續費（算支出）
   }
   let transfers = 0;
   for (const { expense: outs, income: ins } of pools.values()) {
@@ -71,12 +71,20 @@ export function convert(rows) {
       if (!o.amount) { dropped += 2; continue; }
       transfers++;
       txs.push({ order: Math.min(o.row, inn.row), type: 'transfer', date: o.date, amount: o.amount, account: o.account, to_account: inn.account,
-        kind: '', main: '', sub: '', project: o.project || inn.project, note: o.note || inn.note, original_amount: null });
+        kind: '', main: '', sub: '', project: o.project || inn.project, note: o.note || inn.note, original_amount: null,
+        feeKey: `${o.date}|${o.updated}|${o.account}` });
     }
     // 配不到對的不丟，當一般收支匯入並列在摘要
     for (const r of [...outs.slice(n), ...ins.slice(n)]) { unpaired.push(r); txs.push(plain(r)); }
   }
   txs.sort((a, b) => a.order - b.order);
+  // 手續費列與它的轉帳共用日期、更新時間、轉出帳戶：連起來，匯入後在轉帳的手續費欄看得到
+  const feeByKey = new Map();
+  for (const t of txs) if (t.feeKey && t.type !== 'transfer') (feeByKey.get(t.feeKey) || feeByKey.set(t.feeKey, []).get(t.feeKey)).push(t);
+  for (const t of txs) {
+    const fee = t.type === 'transfer' && feeByKey.get(t.feeKey)?.shift();
+    if (fee) { t.fee = fee; fee.feeOf = t; }
+  }
 
   const catCount = new Map(), accounts = new Set(), projects = new Set();
   for (const t of txs) {
@@ -93,6 +101,9 @@ export function convert(rows) {
     txs, accounts: [...accounts], projects: [...projects],
     cats: [...catCount.values()].sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : b.count - a.count)),
     stats: { rows: recs.length, count: txs.length, from: dates[0] || '', to: dates.at(-1) || '', transfers, dropped,
+      // 手續費和轉帳金額一樣，多半是把金額誤填進手續費欄
+      feeLinked: txs.filter(t => t.feeOf).length,
+      suspectFees: txs.filter(t => t.feeOf && t.amount === t.feeOf.amount).map(t => ({ date: t.date, account: t.account, amount: t.amount })),
       unpaired: unpaired.map(r => ({ row: r.row, date: r.date, account: r.account, amount: r.amount, kind: r.kind })) },
   };
 }

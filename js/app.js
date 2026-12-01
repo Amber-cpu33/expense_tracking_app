@@ -93,10 +93,10 @@ views.entry = {
     const t = p.id && byId('transactions', +p.id);
     const acc = liveAccounts()[0]?.id ?? null;
     ui.entry = t
-      ? { ...t, cur: String(t.amount), acc: 0 }
+      ? { ...t, cur: String(t.amount), acc: 0, fee: String(byId('transactions', t.fee_id)?.amount || '') }
       : { type: 'expense', cur: '', acc: 0, date: ui.home.day <= L.today() ? ui.home.day : L.today(), note: '',
           account_id: byId('accounts', state.settings.last_account_id)?.archived === false ? state.settings.last_account_id : acc,
-          to_account_id: null, category_id: lastCat('expense'), project_id: null, currency: '', original_amount: '' };
+          to_account_id: null, category_id: lastCat('expense'), project_id: null, currency: '', original_amount: '', fee: '' };
   },
   render() {
     const e = ui.entry, kind = e.type, total = e.acc + Number(e.cur || 0);
@@ -127,6 +127,7 @@ views.entry = {
       ${kind === 'transfer' ? accPicker('轉入帳戶', 'to_account_id') : ''}
       <div class="card list" style="padding:4px 20px">
         <label class="fld"><span>日期</span><input type="date" data-bind="entry.date" value="${e.date}" required></label>
+        ${kind === 'transfer' ? `<label class="fld"><span>手續費</span><input data-bind="entry.fee" value="${esc(e.fee)}" inputmode="numeric" placeholder="0" autocomplete="off"></label>` : ''}
         <label class="fld"><span>備註</span><input data-bind="entry.note" value="${esc(e.note)}" placeholder="選填" autocomplete="off"></label>
         <details ${e.project_id || e.currency || e.original_amount ? 'open' : ''}><summary>其他（專案、外幣）</summary>
           <label class="fld"><span>專案</span><select data-bind="entry.project_id" data-num><option value="">無</option>${projects.map(p => `<option value="${p.id}" ${p.id === e.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
@@ -166,23 +167,44 @@ actions.saveTx = async () => {
   if (err) return toast(err);
   const now = new Date().toISOString();
   const original = parseFloat(e.original_amount);
-  await db.save('transactions', {
-    id: e.id, date: e.date, type: e.type, amount, account_id: e.account_id,
+  const fee = transfer ? Math.round(Number(e.fee) || 0) : 0;
+  if (fee < 0) return toast('手續費不能是負數');
+  const saved = await db.save('transactions', {
+    id: e.id, date: e.date, type: e.type, amount, account_id: e.account_id, fee_id: e.fee_id || null, fee_of: e.fee_of || null,
     to_account_id: transfer ? e.to_account_id : null, category_id: transfer ? null : e.category_id,
     project_id: e.project_id || null, note: (e.note || '').trim(),
     currency: currencyCode(e.currency), original_amount: Number.isFinite(original) ? original : null,
     created_at: e.created_at || now, updated_at: now,
   });
+  await saveTransferFee(saved, fee, now);
   await db.setSetting('last_account_id', e.account_id);
   if (!transfer) await db.setSetting('last_cat_' + e.type, e.category_id);
   ui.home.day = e.date;
   back();
 };
 actions.deleteTx = async () => {
-  if (!await confirmBox('刪除這筆紀錄？', '刪除後無法復原。', '刪除', 'danger')) return;
-  await db.remove('transactions', ui.entry.id);
+  const e = ui.entry;
+  if (!await confirmBox('刪除這筆紀錄？', e.fee_id ? '連同這筆轉帳的手續費一起刪除，刪除後無法復原。' : '刪除後無法復原。', '刪除', 'danger')) return;
+  await db.remove('transactions', [e.id, e.fee_id].filter(Boolean));
+  // 刪的是某筆轉帳的手續費：把轉帳上的連結拿掉
+  const owner = e.fee_of && byId('transactions', e.fee_of);
+  if (owner) await db.save('transactions', { ...owner, fee_id: null });
   back();
 };
+
+// 轉帳手續費另存成一筆從轉出帳戶扣的支出（分類「手續費」），報表與餘額照一般支出算；
+// 轉帳記 fee_id、手續費記 fee_of 互相連結。手續費改 0 或轉帳改成收支就刪掉
+async function saveTransferFee(t, fee, now) {
+  const old = t.fee_id && byId('transactions', t.fee_id);
+  if (!fee) {
+    if (old) { await db.remove('transactions', old.id); await db.save('transactions', { ...t, fee_id: null }); }
+    return;
+  }
+  const feeCat = state.categories.find(c => c.kind === 'expense' && c.name === '手續費' && !c.hidden) || mains('expense')[0];
+  const f = await db.save('transactions', { ...(old || { created_at: now, category_id: feeCat?.id ?? null, note: '轉帳手續費', project_id: null, currency: '', original_amount: null }),
+    date: t.date, type: 'expense', amount: fee, account_id: t.account_id, to_account_id: null, fee_of: t.id, updated_at: now });
+  if (t.fee_id !== f.id) await db.save('transactions', { ...t, fee_id: f.id });
+}
 
 // ── 明細與搜尋 ─────────────────────────────────────
 // 參數：month（明細分頁）或 from/to/q/account/cat/project/type/min/max（搜尋、各頁點進來的明細）

@@ -29,12 +29,15 @@ views.import = {
         <div class="per"><span>轉帳（已配對合併）</span><span class="num">${s.transfers.toLocaleString()} 組</span></div>
         <div class="per"><span>轉帳配對失敗</span><span class="num">${s.unpaired.length} 列</span></div>
         <div class="per"><span>略過（金額 0 的手續費）</span><span class="num">${s.dropped.toLocaleString()} 列</span></div>
+        <div class="per"><span>手續費連到轉帳</span><span class="num">${s.feeLinked.toLocaleString()} 筆</span></div>
         <div class="per"><span>帳戶</span><span>${r.accounts.length} 個</span></div>
         <div class="per"><span>專案</span><span>${r.projects.length} 個</span></div>
       </div>
       ${s.unpaired.length ? `<div class="card"><div class="lbl">配對失敗的轉帳列會當成一般收支匯入：</div>${s.unpaired.slice(0, 20).map(u =>
         `<div class="per"><span class="num">第 ${u.row} 列　${u.date.replaceAll('-', '/')}　${esc(u.account)}</span><span class="num">${money(u.amount)}</span></div>`).join('')}
         ${s.unpaired.length > 20 ? `<p class="note">…還有 ${s.unpaired.length - 20} 列</p>` : ''}</div>` : ''}
+      ${s.suspectFees.length ? `<div class="card"><div class="lbl">這些轉帳的手續費和轉帳金額一樣，可能是填錯，匯入後到那筆轉帳改手續費：</div>${s.suspectFees.map(f =>
+        `<div class="per"><span class="num">${f.date.replaceAll('-', '/')}　${esc(f.account)}</span><span class="num">${money(f.amount)}</span></div>`).join('')}</div>` : ''}
       <div class="day"><span>帳戶類型（${r.accounts.length} 個）</span></div>
       <div class="card list" style="padding:4px 20px">${r.accounts.map((n, i) => `<label class="fld"><span>${esc(n)}</span>
         <select data-bind="imp.accType.${i}">${Object.entries(ACCOUNT_TYPES).map(([k, [t]]) => `<option value="${k}" ${ui.imp.accType[i] === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}</div>
@@ -89,13 +92,21 @@ actions.importRun = async () => {
   await db.setSetting('import_map', map);
 
   const now = new Date().toISOString();
-  await db.saveMany('transactions', r.txs.map(t => ({
+  const records = await db.saveMany('transactions', r.txs.map(t => ({
     date: t.date, type: t.type, amount: t.amount, account_id: accountId.get(t.account),
     to_account_id: t.type === 'transfer' ? accountId.get(t.to_account) : null,
     category_id: t.type === 'transfer' ? null : categoryId.get(`${t.kind}|${t.main}|${t.sub}`),
     project_id: projectId.get(t.project) || null, note: t.note, currency: '', original_amount: t.original_amount,
     created_at: now, updated_at: now,
   })));
+  // 轉帳與它的手續費互相連結（轉帳記 fee_id、手續費記 fee_of）
+  const rec = new Map(r.txs.map((t, i) => [t, records[i]]));
+  const pairs = r.txs.filter(t => t.fee).flatMap(t => {
+    const tr = rec.get(t), fee = rec.get(t.fee);
+    tr.fee_id = fee.id; fee.fee_of = tr.id;
+    return [tr, fee];
+  });
+  if (pairs.length) await db.saveMany('transactions', pairs);
   toast(`已匯入 ${r.stats.count.toLocaleString()} 筆，請到帳戶頁填初始資產`);
   go('accounts');
 };

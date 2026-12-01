@@ -41,6 +41,12 @@ test('convert：轉帳合併、手續費、配對失敗、外幣', () => {
     [['A銀行', 'B卡', 3000], ['A銀行', '錢包', 500], ['A銀行', '悠遊卡', 500]]);
   assert.equal(transfers[0].note, '繳卡費');
   assert.equal(transfers[1].project, '旅行');
+  // 15 元手續費連到同一組（同日、同更新時間、同轉出帳戶）的 3000 轉帳；配不到的 77 元不算手續費
+  assert.equal(transfers[0].fee.amount, 15);
+  assert.equal(transfers[0].fee.feeOf, transfers[0]);
+  assert.equal(r.stats.feeLinked, 1);
+  assert.ok(!transfers[1].fee && !r.txs.find(t => t.amount === 77).feeOf);
+  assert.deepEqual(r.stats.suspectFees, []);
 
   // 收支不含轉帳；15 元手續費與配不到的 77 元算支出
   const sum = k => r.txs.filter(t => t.type === k).reduce((s, t) => s + t.amount, 0);
