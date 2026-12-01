@@ -54,7 +54,7 @@ views.statement = {
     const row = (x, i) => {
       const dup = isDuplicate(x, accountOf(s.cards.indexOf(x.card)), state.transactions);
       return `<div class="row"><label class="pick"><input type="checkbox" data-bind="stmt.on.${i}" ${picked(x, i) ? 'checked' : ''}>
-        <span><span class="num mute">${+x.date.slice(5, 7)}/${+x.date.slice(8)}</span>　${esc(x.desc)}${dup ? '<br><span class="note">可能已經記過（同帳戶同金額、日期相近）</span>' : ''}</span>
+        <span><span class="num mute">${+x.date.slice(5, 7)}/${+x.date.slice(8)}</span>　${esc(x.desc)}${x.currency ? ` <span class="mute num">（原金額 ${esc(x.currency)} ${x.original.toLocaleString()}）</span>` : ''}${dup ? '<br><span class="note">可能已經記過（同帳戶同金額、日期相近）</span>' : ''}</span>
         <b class="num ${x.amount > 0 ? 'exp' : 'inc'}">${x.amount > 0 ? '-' : '+'}${money(Math.abs(x.amount))}</b></label>
         <select data-bind="stmt.cat.${i}">${options(sign(x), s.cat[i])}</select>
         <input type="text" data-bind="stmt.note.${i}" value="${esc(s.note[i])}" placeholder="備註" aria-label="備註" autocomplete="off"></div>`;
@@ -109,10 +109,10 @@ actions.stmtRun = async () => {
   const now = new Date().toISOString();
   await db.saveMany('transactions', rows.map(({ x, i }) => ({
     date: x.date, type: sign(x), amount: Math.abs(x.amount), account_id: accountOf(s.cards.indexOf(x.card)), to_account_id: null,
-    category_id: +s.cat[i] || null, project_id: null, note: s.note[i].trim(), merchant: x.desc, currency: '', original_amount: null, created_at: now, updated_at: now,
+    category_id: +s.cat[i] || null, project_id: null, note: s.note[i].trim(), merchant: x.desc, currency: x.currency || '', original_amount: x.original ?? null, created_at: now, updated_at: now,
   })));
   await db.setSetting('statement_accounts', { ...(state.settings.statement_accounts || {}), ...Object.fromEntries(s.cards.map((c, ci) => [`${s.r.bank}|${c}`, accountOf(ci)])) });
   ui.stmt = null;
   toast(`已匯入 ${rows.length} 筆`);
-  go('list');
+  go('home');
 };

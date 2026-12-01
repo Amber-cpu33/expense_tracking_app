@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { state } from './db.js';
 import * as L from './ledger.js';
 import { views, actions, ui, route, render, $, esc, money, go, back, href, topBar, seg, txDays, byDateDesc,
-  cat, mainOf, mains, subsOf, liveAccounts, bySort, byId, monthLabel, dayLabel, confirmBox, toast } from './ui.js';
+  cat, mainOf, mains, subsOf, liveAccounts, bySort, byId, accName, signed, monthLabel, dayLabel, ask, confirmBox, toast } from './ui.js';
 import { applyTheme, ACCOUNT_TYPES } from './manage.js';
 import './reports.js';
 import './import-view.js';
@@ -27,8 +27,10 @@ views.home = {
   render() {
     const day = ui.home.day, isToday = day === L.today();
     const sumOf = mode => { const r = L.periodRange(mode, day); return L.totals(state.transactions.filter(t => L.inRange(t, r.from, r.to))); };
-    const m = L.periodRange('month', day);
-    const monthTxs = state.transactions.filter(t => L.inRange(t, m.from, m.to)).sort(byDateDesc);
+    const m = L.periodRange('month', day), wk = L.periodRange('week', day);
+    const monthTxs = state.transactions.filter(t => L.inRange(t, m.from, m.to));
+    // 月曆下面只列點選那天所在那一週（週一到週日，可能跨月）
+    const weekTxs = state.transactions.filter(t => L.inRange(t, wk.from, wk.to)).sort(byDateDesc);
     const s = L.totals(monthTxs), budget = state.settings.monthly_budget || 0, left = budget - s.expense;
     const per = (label, mode) => { const t = sumOf(mode); return `<div class="per"><span>${label}</span><span class="num"><span class="exp">-${money(t.expense)}</span>　<span class="inc">+${money(t.income)}</span></span></div>`; };
     // 整個月的月曆，週一開頭；1 號前面補空格對齊星期
@@ -56,7 +58,8 @@ views.home = {
       ${backupDue ? `<div class="card"><div class="lbl">${lastBackup ? '超過 30 天沒備份了。' : '還沒備份過。'}資料只存在這支手機，建議匯出一份。</div><button class="btn alt" style="margin-top:12px" data-act="backup">匯出備份</button></div>` : ''}
       <div class="week">${week}</div>
       <div class="card list" style="padding:8px 20px">${per(isToday ? '本日' : dayLabel(day), 'day')}${per(isToday ? '本週' : '當週', 'week')}${per(isToday ? '本年' : `${day.slice(0, 4)} 年`, 'year')}</div>
-      ${txDays(monthTxs) || '<p class="empty">這個月還沒有紀錄，按「記一筆」開始</p>'}
+      <div class="day"><span>${wk.from.slice(5).replace('-', '/')} – ${wk.to.slice(5).replace('-', '/')} 這週</span><a href="${href('list', { open: 1, from: m.from, to: m.to })}">⌕ 搜尋</a></div>
+      ${txDays(weekTxs) || '<p class="empty">這週還沒有紀錄，按「記一筆」開始</p>'}
       <button class="fab" data-act="add">＋ 記一筆</button>`;
   },
 };
@@ -72,6 +75,19 @@ const lastCat = kind => {
   const c = cat(state.settings['last_cat_' + kind]);
   return c && !c.hidden ? c.id : null;
 };
+// 幣別選單：瀏覽器內建的 ISO 4217 代碼表加中文名稱，打代碼或中文（例如「日圓」）都能篩選
+let currencyHtml;
+const currencyOptions = () => currencyHtml ??= (() => {
+  const zh = new Intl.DisplayNames(['zh-Hant'], { type: 'currency' });
+  return Intl.supportedValuesOf('currency').filter(c => c !== 'TWD').map(c => `<option value="${c}" label="${esc(zh.of(c))}"></option>`).join('');
+})();
+// 存檔時把中文名稱（例如「日圓」）換回代碼
+function currencyCode(v) {
+  v = (v || '').trim();
+  if (/^[a-z]{3}$/i.test(v)) return v.toUpperCase();
+  const zh = new Intl.DisplayNames(['zh-Hant'], { type: 'currency' });
+  return Intl.supportedValuesOf('currency').find(c => zh.of(c) === v) || v;
+}
 views.entry = {
   enter(p) {
     const t = p.id && byId('transactions', +p.id);
@@ -111,11 +127,13 @@ views.entry = {
       ${kind === 'transfer' ? accPicker('轉入帳戶', 'to_account_id') : ''}
       <div class="card list" style="padding:4px 20px">
         <label class="fld"><span>日期</span><input type="date" data-bind="entry.date" value="${e.date}" required></label>
-        <label class="fld"><span>專案</span><select data-bind="entry.project_id" data-num><option value="">無</option>${projects.map(p => `<option value="${p.id}" ${p.id === e.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <label class="fld"><span>備註</span><input data-bind="entry.note" value="${esc(e.note)}" placeholder="選填" autocomplete="off"></label>
-        <details ${e.currency || e.original_amount ? 'open' : ''}><summary>外幣（選填，統計一律用台幣金額）</summary>
-          <label class="fld"><span>幣別</span><input data-bind="entry.currency" value="${esc(e.currency)}" placeholder="例如 JPY" maxlength="3" autocomplete="off"></label>
+        <details ${e.project_id || e.currency || e.original_amount ? 'open' : ''}><summary>其他（專案、外幣）</summary>
+          <label class="fld"><span>專案</span><select data-bind="entry.project_id" data-num><option value="">無</option>${projects.map(p => `<option value="${p.id}" ${p.id === e.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+          <label class="fld"><span>幣別</span><input data-bind="entry.currency" value="${esc(e.currency)}" placeholder="打 JPY 或 日圓" list="currencies" autocapitalize="characters" autocomplete="off"></label>
+          <datalist id="currencies">${currencyOptions()}</datalist>
           <label class="fld"><span>原幣金額</span><input data-bind="entry.original_amount" value="${esc(e.original_amount ?? '')}" inputmode="decimal" autocomplete="off"></label>
+          <p class="note">外幣只是記錄，統計一律用台幣金額</p>
         </details>
       </div>
       <div class="keys num"><div>${['1', '2', '3', '⌫', '4', '5', '6', 'save', '7', '8', '9', '00', '0', '＋'].map(k => k === 'save'
@@ -152,7 +170,7 @@ actions.saveTx = async () => {
     id: e.id, date: e.date, type: e.type, amount, account_id: e.account_id,
     to_account_id: transfer ? e.to_account_id : null, category_id: transfer ? null : e.category_id,
     project_id: e.project_id || null, note: (e.note || '').trim(),
-    currency: (e.currency || '').trim().toUpperCase(), original_amount: Number.isFinite(original) ? original : null,
+    currency: currencyCode(e.currency), original_amount: Number.isFinite(original) ? original : null,
     created_at: e.created_at || now, updated_at: now,
   });
   await db.setSetting('last_account_id', e.account_id);
@@ -180,24 +198,24 @@ function filterTxs(p) {
     && (!p.type || t.type === p.type)
     && (!p.min || t.amount >= +p.min) && (!p.max || t.amount <= +p.max)
     && (!q || (t.note || '').toLowerCase().includes(q) || (cat(t.category_id)?.name || '').toLowerCase().includes(q)
-      || (mainOf(cat(t.category_id))?.name || '').toLowerCase().includes(q)));
+      || (mainOf(cat(t.category_id))?.name || '').toLowerCase().includes(q)
+      || (t.type === 'transfer' && `轉帳 ${accName(t.account_id)} ${accName(t.to_account_id)}`.toLowerCase().includes(q))));
 }
+// 搜尋結果頁：從首頁搜尋、帳戶、報表、專案點進來，不在底部導覽
 views.list = {
-  nav: 'list',
   enter() { ui.list = { month: ui.list?.month || L.monthStart(L.today()), limit: 300 }; },
   render(p) {
     const searching = FILTER_KEYS.some(k => p[k]);
     const f = searching ? p : { ...L.periodRange('month', ui.list.month) };
-    const txs = filterTxs(f).sort(byDateDesc), s = L.totals(txs);
+    const accId = +p.account || 0, txs = filterTxs(f).sort(byDateDesc), s = accFlows(txs, accId) || L.totals(txs);
     const opt = (v, label, cur) => `<option value="${v}" ${String(v) === String(cur ?? '') ? 'selected' : ''}>${esc(label)}</option>`;
     const catOpts = ['expense', 'income'].map(k => mains(k).map(m => opt(m.id, m.name, p.cat) + subsOf(m.id).map(c => opt(c.id, '　' + c.name, p.cat)).join('')).join('')).join('');
     const acc = p.account && byId('accounts', +p.account);
     const title = acc ? acc.name : p.title || (searching ? '搜尋結果' : '明細');
     return `
-      ${searching ? topBar(title, acc ? { right: '✎', rightAct: 'editAccount' } : {}) : `<div class="top"><button class="ibtn" data-act="listMonth" data-n="-1" aria-label="上個月">‹</button><h1>${monthLabel(ui.list.month)}</h1><button class="ibtn" data-act="listMonth" data-n="1" aria-label="下個月">›</button></div>`}
+      ${searching ? topBar(title) : `<div class="top"><button class="ibtn" data-act="listMonth" data-n="-1" aria-label="上個月">‹</button><h1>${monthLabel(ui.list.month)}</h1><button class="ibtn" data-act="listMonth" data-n="1" aria-label="下個月">›</button></div>`}
       <search><form class="card list" data-act="search" style="padding:4px 20px"><details ${p.open ? 'open' : ''}><summary>⌕ 搜尋與篩選</summary>
         <label class="fld"><span>關鍵字</span><input type="search" name="q" value="${esc(p.q)}" placeholder="備註或分類" autocomplete="off" enterkeyhint="search"></label>
-        ${p.account ? `<label class="fld"><span>期間</span><select name="cycle">${opt('', '自訂（用下面日期）', p.cycle)}${Array.from({ length: 31 }, (_, i) => opt(i + 1, i ? `每月 ${i + 1} 號到次月 ${i} 號` : '每月 1 號到月底', p.cycle)).join('')}</select></label>` : ''}
         <label class="fld"><span>開始</span><input type="date" name="from" value="${esc(p.from)}"></label>
         <label class="fld"><span>結束</span><input type="date" name="to" value="${esc(p.to)}"></label>
         <label class="fld"><span>類型</span><select name="type">${opt('', '全部', p.type)}${opt('expense', '支出', p.type)}${opt('income', '收入', p.type)}${opt('transfer', '轉帳', p.type)}</select></label>
@@ -211,27 +229,73 @@ views.list = {
       <div class="card" style="padding:14px 20px"><div class="lbl">共 <span class="num">${txs.length.toLocaleString()}</span> 筆</div>
         <div class="split" style="margin-top:8px"><div><div class="lbl">支出</div><div class="v exp num">${money(s.expense)}</div></div>
         <div><div class="lbl">收入</div><div class="v inc num">${money(s.income)}</div></div></div></div>
-      ${txDays(txs.slice(0, ui.list.limit)) || '<p class="empty">沒有符合的紀錄</p>'}
+      ${txDays(txs.slice(0, ui.list.limit), accId) || '<p class="empty">沒有符合的紀錄</p>'}
       ${txs.length > ui.list.limit ? `<button class="btn alt" data-act="listMore">顯示更多（還有 ${(txs.length - ui.list.limit).toLocaleString()} 筆）</button>` : ''}
       <button class="fab" data-act="add">＋ 記一筆</button>`;
   },
 };
 actions.listMonth = d => { ui.list.month = L.shiftAnchor('month', ui.list.month, +d.n); render(); };
 actions.listMore = () => { ui.list.limit += 300; render(); };
-actions.search = values => {
-  // 選了每月週期就依今天算出當期；週期沒換卻改了開始／結束，視為改用自訂日期
-  if (values.cycle) {
-    const p = route.params, editedDates = values.from !== (p.from || '') || values.to !== (p.to || '');
-    if (values.cycle === p.cycle && editedDates) values.cycle = '';
-    else Object.assign(values, L.cycleRange(+values.cycle, L.today()));
-  }
-  if (route.params.account && values.account === route.params.account)
-    try {
-      const ranges = JSON.parse(localStorage.accountRanges || '{}');
-      ranges[values.account] = values.cycle ? { day: +values.cycle } : { from: values.from, to: values.to };
-      localStorage.accountRanges = JSON.stringify(ranges);
-    } catch {}
-  go('list',{ ...values, open: FILTER_KEYS.some(k => values[k]) ? 1 : '' });
+actions.search = values => go('list', { ...values, open: FILTER_KEYS.some(k => values[k]) ? 1 : '' });
+
+// 從帳戶看的收入（含轉入）與支出（含轉出）；沒指定帳戶回傳 null
+function accFlows(txs, id) {
+  if (!id) return null;
+  let income = 0, expense = 0;
+  for (const t of txs) { const v = L.flow(t, id); v > 0 ? (income += v) : (expense -= v); }
+  return { income, expense, net: income - expense };
+}
+
+// ── 帳戶頁（仿 CWMoney）：餘額與累計進出、可切上一期／下一期的期間、期間內的明細 ──
+// 期間偏好每個帳戶各自記在 localStorage.accountRanges（這台裝置、不進備份）：
+// {day} 是每月 day 號起的週期，依今天推算當期；{from,to} 是固定日期。沒設過就是整月
+const loadRanges = () => { try { return JSON.parse(localStorage.accountRanges) || {}; } catch { return {}; } };
+function savedRange(id) {
+  const r = loadRanges()[id];
+  return r?.from && r?.to ? { from: r.from, to: r.to } : { day: r?.day || 1, ...L.cycleRange(r?.day || 1, L.today()) };
+}
+views.account = {
+  nav: 'accounts',
+  enter(p) { ui.acct = { range: savedRange(+p.id), limit: 300 }; },
+  render(p) {
+    const id = +p.id, a = byId('accounts', id);
+    if (!a) return `${topBar('帳戶')}<p class="empty">找不到這個帳戶</p>`;
+    const all = state.transactions.filter(t => t.account_id === id || t.to_account_id === id);
+    const total = accFlows(all, id), bal = (a.initial_balance || 0) + total.net;
+    const R = ui.acct.range, txs = all.filter(t => L.inRange(t, R.from, R.to)).sort(byDateDesc);
+    const net = txs.reduce((v, t) => v + L.flow(t, id), 0);
+    return `${topBar(a.name, { right: '✎', rightAct: 'editAccount' })}
+      <div class="card"><div class="lbl">帳戶餘額</div><div class="big num ${bal < 0 ? 'exp' : ''}">${money(bal)}</div>
+        <div class="split"><div><div class="lbl">累計收入</div><div class="v inc num">${money(total.income)}</div></div>
+        <div><div class="lbl">累計支出</div><div class="v exp num">${money(total.expense)}</div></div></div>
+        <p class="note" style="margin-top:8px">收入含轉入、支出含轉出；餘額另含初始資產 ${money(a.initial_balance || 0)}</p></div>
+      <div class="pager"><button class="ibtn" data-act="acctShift" data-n="-1" aria-label="上一期">‹</button>
+        <button data-act="acctPeriod" aria-label="設定期間"><b class="num">${R.from.replaceAll('-', '/')} – ${R.to.replaceAll('-', '/')}</b></button>
+        <button class="ibtn" data-act="acctShift" data-n="1" aria-label="下一期">›</button></div>
+      <div class="day"><span>項目：<span class="num">${txs.length.toLocaleString()}</span> 筆</span><span>結餘：${signed(net)}</span></div>
+      <a class="btn alt" style="margin-bottom:12px" href="${href('list', { account: id, from: R.from, to: R.to, open: 1 })}">⌕ 在這個帳戶裡搜尋</a>
+      ${txDays(txs.slice(0, ui.acct.limit), id) || '<p class="empty">這段期間沒有紀錄</p>'}
+      ${txs.length > ui.acct.limit ? `<button class="btn alt" data-act="acctMore">顯示更多（還有 ${(txs.length - ui.acct.limit).toLocaleString()} 筆）</button>` : ''}
+      <button class="fab" data-act="add">＋ 記一筆</button>`;
+  },
+};
+actions.acctShift = d => { ui.acct.range = L.shiftRange(ui.acct.range, +d.n); render(); };
+actions.acctMore = () => { ui.acct.limit += 300; render(); };
+// 點期間設定：每月 N 號起的週期（之後每次進來依今天推算當期），或固定日期；設定會記住
+actions.acctPeriod = async () => {
+  const R = ui.acct.range, id = route.params.id;
+  const r = await ask({ title: '期間', text: '選每月週期，之後每次進來會自動換成當期；要固定日期就選「自訂」並填下面兩格。', fields: [
+    { name: 'day', label: '期間', type: 'select', value: R.day || '', options: [['', '自訂（用下面日期）'],
+      ...Array.from({ length: 31 }, (_, i) => [i + 1, i ? `每月 ${i + 1} 號到次月 ${i} 號` : '每月 1 號到月底'])] },
+    { name: 'from', label: '開始', type: 'date', value: R.from }, { name: 'to', label: '結束', type: 'date', value: R.to }] });
+  if (!r) return;
+  const v = r.values, editedDates = v.from !== R.from || v.to !== R.to;
+  // 週期沒換卻改了日期，視為改用自訂日期
+  const day = v.day && !(String(R.day || '') === v.day && editedDates) ? +v.day : 0;
+  if (!day && !(v.from && v.to && v.from <= v.to)) return toast('開始和結束日期要填，且開始不能晚於結束');
+  ui.acct.range = day ? { day, ...L.cycleRange(day, L.today()) } : { from: v.from, to: v.to };
+  try { localStorage.accountRanges = JSON.stringify({ ...loadRanges(), [id]: day ? { day } : { from: v.from, to: v.to } }); } catch {}
+  render();
 };
 
 // ── 事件委派 ───────────────────────────────────────

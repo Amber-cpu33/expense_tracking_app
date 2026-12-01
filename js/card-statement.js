@@ -1,19 +1,19 @@
 // 信用卡帳單 PDF 的文字 → 消費列。純函式，不碰 DOM 與 pdf.js。
 // 輸入 items：[{ page, x, y, s }]，就是 pdf.js getTextContent 每個字塊的座標與字串。
-// 要加新銀行：在 BANKS 加一筆，填日期格式與「消費明細」「金額」兩欄的 x 範圍。
+// 要加新銀行：在 BANKS 加一筆，填日期格式與「消費明細」「金額」兩欄的 x 範圍；有原幣欄的再填 cur（幣別）、orig（原金額）。
 
 const num = s => Number(s.replace(/,/g, ''));
 const pad = n => String(n).padStart(2, '0');
 
 const BANKS = [
   {
-    name: '玉山', date: /^(\d\d)\/(\d\d)$/, desc: [100, 225], amount: [500, 600],
+    name: '玉山', date: /^(\d\d)\/(\d\d)$/, desc: [100, 225], amount: [500, 600], cur: [370, 405], orig: [405, 460],
     card: /^卡號：/, total: /^本期合計/, period: /^(\d{4})年(\d{1,2})月$/,
     // 帳單只印月日。年份取帳單月份那一年，跨年的那幾筆往前或往後推一年
     toDate([, m, d], [py, pm]) { return `${py + (m - pm > 6 ? -1 : pm - m > 6 ? 1 : 0)}-${m}-${d}`; },
   },
   {
-    name: '台新', date: /^(\d{3})\/(\d\d)\/(\d\d)$/, desc: [150, 320], amount: [320, 400],
+    name: '台新', date: /^(\d{3})\/(\d\d)\/(\d\d)$/, desc: [150, 320], amount: [320, 365], cur: [445, 475], orig: [475, 560],
     card: /卡號末四碼/, total: /^\+本期新增款項/,
     toDate: ([, y, m, d]) => `${+y + 1911}-${m}-${d}`,
   },
@@ -37,7 +37,7 @@ function parseWith(bank, lines) {
   const now = new Date();
   let card = '', total = null, period = [now.getFullYear(), now.getMonth() + 1];
   const rows = [];
-  for (const cells of lines) {
+  for (const [i, cells] of lines.entries()) {
     const first = cells[0].s;
     const p = bank.period && cells.map(c => c.s.match(bank.period)).find(Boolean);
     if (p) period = [+p[1], +p[2]];
@@ -48,13 +48,19 @@ function parseWith(bank, lines) {
     if (!d || !bank.date.test(cells[1]?.s)) continue;
     const within = ([lo, hi]) => cells.filter(c => c.x >= lo && c.x < hi).map(c => c.s);
     const amount = within(bank.amount).filter(s => /^-?[\d,]+$/.test(s)).at(-1);
-    const desc = within(bank.desc).join(' ');
+    // 台新的長說明（分期、商店全名）印在日期那行的上下兩行，日期那行本身沒有說明
+    const near = [lines[i - 1], lines[i + 1]].filter(l => l && !bank.date.test(l[0].s));
+    const desc = within(bank.desc).join(' ') || near.flatMap(l => l.filter(c => c.x >= bank.desc[0] && c.x < bank.desc[1]).map(c => c.s)).join(' ');
     // 沒金額的是說明列；沒說明或寫繳款的是繳卡費，不算消費
     if (amount == null || !desc || /繳款|扣繳/.test(desc)) continue;
     const row = { date: bank.toDate(d, period), desc, amount: num(amount), kind: kindOf(desc, num(amount)), card: card || '回饋與費用' };
-    // 手續費緊跟在它的消費後面。記下兩筆的合計，用來認出以前「消費＋手續費記成一筆」的紀錄
-    const prev = rows.at(-1);
-    if (row.kind === 'fee' && prev?.kind === 'spend' && prev.date === row.date && prev.card === row.card) prev.merged = row.merged = prev.amount + row.amount;
+    // 原幣欄（海外消費才有）：外幣計價才記原金額，台幣計價（TWD）不記
+    const cur = bank.cur && within(bank.cur).find(s => /^[A-Z]{3}$/.test(s) && s !== 'TWD');
+    const orig = cur && within(bank.orig).filter(s => /^-?[\d,]+(\.\d+)?$/.test(s)).at(-1);
+    if (orig != null) Object.assign(row, { currency: cur, original: num(orig) });
+    // 手續費跟在它的消費後面（中間可能夾一列折抵）。記下兩筆的合計，用來認出以前「消費＋手續費記成一筆」的紀錄
+    const prev = row.kind === 'fee' && rows.findLast(r => r.kind === 'spend' && r.date === row.date && r.card === row.card && !r.merged);
+    if (prev) prev.merged = row.merged = prev.amount + row.amount;
     rows.push(row);
   }
   return { bank: bank.name, rows, total, sum: rows.reduce((s, r) => s + r.amount, 0) };

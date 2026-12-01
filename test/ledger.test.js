@@ -58,3 +58,17 @@ test('cycleRange：每月 N 號起的帳單週期', () => {
   assert.deepEqual(L.cycleRange(1, '2026-02-10'), { from: '2026-02-01', to: '2026-02-28' });
   assert.deepEqual(L.cycleRange(31, '2026-02-28'), { from: '2026-02-28', to: '2026-03-30' });
 });
+
+test('shiftRange 與 flow：帳戶頁的上一期／下一期與進出', () => {
+  const r = { day: 17, ...L.cycleRange(17, '2026-12-01') };
+  assert.deepEqual(L.shiftRange(r, 1), { day: 17, from: '2026-12-17', to: '2027-01-16' });
+  assert.deepEqual(L.shiftRange(r, -1), { day: 17, from: '2026-10-17', to: '2026-11-16' });
+  const feb = { day: 31, ...L.cycleRange(31, '2026-03-10') };
+  assert.deepEqual(L.shiftRange(feb, 1), { day: 31, from: '2026-03-31', to: '2026-04-29' });
+  assert.deepEqual(L.shiftRange({ from: '2026-01-01', to: '2026-01-10' }, 1), { from: '2026-01-11', to: '2026-01-20' });
+  const tr = { type: 'transfer', amount: 500, account_id: 1, to_account_id: 2 };
+  assert.equal(L.flow(tr, 1), -500);
+  assert.equal(L.flow(tr, 2), 500);
+  assert.equal(L.flow({ type: 'expense', amount: 80, account_id: 2 }, 2), -80);
+  assert.equal(L.flow({ type: 'income', amount: 80, account_id: 2 }, 1), 0);
+});

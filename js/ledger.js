@@ -61,6 +61,20 @@ export function cycleRange(day, today) {
   return { from, to: addDays(on(addMonths(monthStart(from), 1)), -1) };
 }
 
+// 上一期／下一期：週期（有 day）跳到相鄰那一期；固定日期依同樣天數往前或往後
+export function shiftRange(r, n) {
+  if (r.day) return { day: r.day, ...cycleRange(r.day, n > 0 ? addDays(r.to, 1) : addDays(r.from, -1)) };
+  const len = (toDate(r.to) - toDate(r.from)) / 864e5 + 1;
+  return n > 0 ? { from: addDays(r.to, 1), to: addDays(r.to, len) } : { from: addDays(r.from, -len), to: addDays(r.from, -1) };
+}
+
+// 從某個帳戶看一筆交易的進出：收入、轉入為正，支出、轉出為負
+export function flow(t, id) {
+  if (t.type === 'income') return t.account_id === id ? t.amount : 0;
+  if (t.type === 'expense') return t.account_id === id ? -t.amount : 0;
+  return (t.to_account_id === id ? t.amount : 0) - (t.account_id === id ? t.amount : 0);
+}
+
 export const inRange = (tx, from, to) => (!from || tx.date >= from) && (!to || tx.date <= to);
 
 // 收支不含轉帳；轉帳只影響帳戶餘額

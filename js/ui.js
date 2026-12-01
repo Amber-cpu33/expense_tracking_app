@@ -34,7 +34,7 @@ export function href(name, params = {}) {
 export const go = (name, params) => { location.hash = href(name, params); };
 export const back = () => (history.length > 1 ? history.back() : go('home'));
 
-const NAV = [['home', '⌂', '首頁'], ['list', '☰', '明細'], ['reports', '◔', '報表'], ['accounts', '▤', '帳戶'], ['settings', '⚙', '設定']];
+const NAV = [['home', '⌂', '首頁'], ['reports', '◔', '報表'], ['accounts', '▤', '帳戶'], ['projects', '⚑', '專案'], ['settings', '⚙', '設定']];
 
 export function render() {
   const hash = location.hash || '#/home';
@@ -64,26 +64,33 @@ export const seg = (path, options, value, act = 'set') =>
 // ── 交易列 ─────────────────────────────────────────
 export const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id);
 
-export function txRow(t) {
+// 帶正負號的金額：正數藍、負數紅
+export const signed = v => `<span class="num ${v < 0 ? 'exp' : v > 0 ? 'inc' : ''}">${v > 0 ? '+' : ''}${money(v)}</span>`;
+
+// accId 有給時（帳戶頁）從那個帳戶看：轉入是 +、轉出是 -
+export function txRow(t, accId) {
   const c = cat(t.category_id), m = mainOf(c);
   const transfer = t.type === 'transfer';
   const title = transfer ? '轉帳' : c ? c.name : '未分類';
   const where = transfer ? `${accName(t.account_id)} → ${accName(t.to_account_id)}` : accName(t.account_id);
-  const amount = transfer ? money(t.amount) : (t.type === 'expense' ? '-' : '+') + money(t.amount);
+  const amount = accId ? signed(L.flow(t, accId))
+    : transfer ? money(t.amount) : (t.type === 'expense' ? '-' : '+') + money(t.amount);
   return `<button class="tx" data-act="edit" data-id="${t.id}"><div class="ico">${transfer ? '⇄' : esc(m?.icon || '📁')}</div>
     <div class="t"><div>${esc(title)}</div><div>${esc(where)}${t.note ? '・' + esc(t.note) : ''}</div></div>
-    <div class="a num ${transfer ? '' : t.type === 'expense' ? 'exp' : 'inc'}">${amount}</div></button>`;
+    <div class="a num ${accId || transfer ? '' : t.type === 'expense' ? 'exp' : 'inc'}">${amount}</div></button>`;
 }
 
-// 依日分組，每天一張卡片，標題列顯示當日小計
-export function txDays(txs) {
+// 依日分組，每天一張卡片，標題列顯示當日小計（帳戶頁顯示那個帳戶當天的進出合計）
+export function txDays(txs, accId) {
   if (!txs.length) return '';
   const days = new Map();
   for (const t of txs) (days.get(t.date) || days.set(t.date, []).get(t.date)).push(t);
   return [...days].map(([d, list]) => {
     const s = L.totals(list);
-    return `<div class="day"><span>${d.slice(0, 4)}/${dayLabel(d)}</span><span class="num">${s.expense ? `<span class="exp">-${money(s.expense)}</span>` : ''}${s.income ? ` <span class="inc">+${money(s.income)}</span>` : ''}</span></div>
-      <div class="card list">${list.map(txRow).join('')}</div>`;
+    const sub = accId ? signed(list.reduce((v, t) => v + L.flow(t, accId), 0))
+      : `${s.expense ? `<span class="exp">-${money(s.expense)}</span>` : ''}${s.income ? ` <span class="inc">+${money(s.income)}</span>` : ''}`;
+    return `<div class="day"><span>${d.slice(0, 4)}/${dayLabel(d)}</span><span class="num">${sub}</span></div>
+      <div class="card list">${list.map(t => txRow(t, accId)).join('')}</div>`;
   }).join('');
 }
 

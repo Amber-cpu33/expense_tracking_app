@@ -103,15 +103,7 @@ views.accounts = {
   nav: 'accounts',
   render() {
     const bal = L.balances(state.accounts, state.transactions), nw = L.netWorth(bal);
-    // 帳戶明細的期間：每個帳戶各自記，{day} 是每月 day 號起的週期（依今天推算當期），{from,to} 是固定日期；
-    // 沒設過就是整月週期。存在這台裝置，不進備份
-    let ranges = {};
-    try { ranges = JSON.parse(localStorage.accountRanges) || {}; } catch {}
-    const link = a => {
-      const r = ranges[a.id] || { day: 1 };
-      return href('list', { account: a.id, cycle: r.day, ...(r.day ? L.cycleRange(r.day, L.today()) : r) });
-    };
-    const row = a => `<div class="tx" data-drag="${a.id}"><span class="drag" data-table="accounts" aria-label="拖曳排序">≡</span><a class="tx"style="flex:1;min-width:0;padding:0" href="${link(a)}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
+    const row = a => `<div class="tx" data-drag="${a.id}"><span class="drag" data-table="accounts" aria-label="拖曳排序">≡</span><a class="tx"style="flex:1;min-width:0;padding:0" href="${href('account', { id: a.id })}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
       <div class="t"><div>${esc(a.name)}</div><div>初始資產 ${money(a.initial_balance || 0)}</div></div>
       <div class="a num ${bal.get(a.id) < 0 ? 'exp' : ''}">${money(bal.get(a.id))}</div></a>
       <button class="ibtn" style="background:var(--page)" data-act="editAccount" data-id="${a.id}" aria-label="編輯 ${esc(a.name)}">✎</button></div>`;
@@ -137,25 +129,27 @@ async function accountDialog(a) {
       ...(a.id ? [{ name: 'archived', label: '封存（不再出現在選單）', type: 'checkbox', value: a.archived }] : [])],
     buttons: [{ id: 'ok', label: '儲存' }, ...(a.id && !used ? [{ id: 'del', label: '刪除', cls: 'danger', novalidate: true }] : [])] });
   if (!r) return;
-  if (r.button === 'del') { await db.remove('accounts', a.id); return route.name === 'list' ? back() : render(); }
+  if (r.button === 'del') { await db.remove('accounts', a.id); return route.name === 'account' ? back() : render(); }
   await db.save('accounts', { ...a, name: r.values.name, type: r.values.type, initial_balance: Math.round(Number(r.values.initial_balance) || 0), archived: !!r.values.archived });
   render();
 }
 actions.addAccount = () => accountDialog({ name: '', type: 'bank', initial_balance: 0, archived: false, sort: state.accounts.length });
-actions.editAccount = d => accountDialog(byId('accounts', +(d.id ?? route.params.account)));
+actions.editAccount = d => accountDialog(byId('accounts', +(d.id ?? route.params.id)));
 
 // ── 專案 ───────────────────────────────────────────
 const projectTxs = id => state.transactions.filter(t => (id ? t.project_id === id : !t.project_id));
 views.projects = {
+  nav: 'projects',
   render() {
     const row = (id, name, archived) => { const s = L.totals(projectTxs(id));
       return `<a class="tx" href="${href('project', { id: id || 'none' })}"><div class="ico">📌</div>
         <div class="t"><div>${esc(name)}${archived ? '（已封存）' : ''}</div><div class="num">支出 ${money(s.expense)}・收入 ${money(s.income)}</div></div><div class="a mute">›</div></a>`; };
-    return `${topBar('專案', { right: '＋', rightAct: 'addProject' })}
+    return `<div class="top"><span class="ibtn ghost"></span><h1>專案</h1><button class="ibtn" data-act="addProject" aria-label="新增專案">＋</button></div>
       <div class="card list">${row(null, '無特別專案')}${state.projects.map(p => row(p.id, p.name, p.archived)).join('')}</div>`;
   },
 };
 views.project = {
+  nav: 'projects',
   render(p) {
     const id = p.id === 'none' ? null : +p.id, proj = id && byId('projects', id);
     const txs = projectTxs(id), s = L.totals(txs);
@@ -197,7 +191,6 @@ views.settings = {
       <div class="card list">
         ${row('每月預算', `<span class="num">${s.monthly_budget ? money(s.monthly_budget) : '未設定'}</span> ›`, 'data-act="setBudget"')}
         ${row('編輯分類', '›', 'data-act="go" data-to="categories"')}
-        ${row('專案', `${state.projects.length} ›`, 'data-act="go" data-to="projects"')}
       </div>
       <div class="card"><div class="lbl" style="margin-bottom:8px">外觀</div>${seg('', [['', '跟隨系統'], ['light', '淺色'], ['dark', '深色']], localStorage.theme || '', 'setTheme')}</div>
       <div class="day"><span>資料</span></div>
