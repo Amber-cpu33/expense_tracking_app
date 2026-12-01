@@ -76,5 +76,8 @@ test('suggestCategory 與 guessAccountType', () => {
   assert.equal(guessAccountType('玉山信用卡'), 'credit');
   assert.equal(guessAccountType('悠遊卡'), 'ticket');
   assert.equal(guessAccountType('郵局'), 'bank');
+  assert.equal(guessAccountType('某銀行FlyGo'), 'credit');
+  assert.equal(guessAccountType('某銀行UBear'), 'credit');
+  assert.equal(guessAccountType('某銀行數位帳戶'), 'bank');
   assert.equal(guessAccountType('現金'), 'cash');
 });

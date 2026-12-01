@@ -55,7 +55,7 @@ export function render() {
 
 export const topBar = (title, { left = '‹', leftAct = 'back', right = '', rightAct = '' } = {}) =>
   `<div class="top"><button class="ibtn" data-act="${leftAct}" aria-label="返回">${left}</button><h1>${esc(title)}</h1>${right
-    ? `<button class="ibtn" data-act="${rightAct}" aria-label="${ICON_LABEL[right] || ''}">${right}</button>` : '<span class="ibtn ghost"></span>'}</div>`;
+    ? `<button class="ibtn" data-act="${rightAct}" ${ICON_LABEL[right] ? `aria-label="${ICON_LABEL[right]}"` : ''}>${right}</button>` : '<span class="ibtn ghost"></span>'}</div>`;
 const ICON_LABEL = { '✎': '編輯', '🗑': '刪除', '＋': '新增' };
 
 export const seg = (path, options, value, act = 'set') =>
@@ -90,9 +90,10 @@ export function txDays(txs) {
 // ── 對話框 ─────────────────────────────────────────
 // fields: [{name, label, type: text|number|select|checkbox, value, options: [[value, label]], required}]
 // buttons: [{id, label, cls, novalidate}]；回傳 {button, values}，取消回傳 null
+let dialogSeq = 0; // 每個對話框的標題 id 不重複，疊開兩個也不會對錯
 export function ask({ title, text = '', fields = [], buttons = [{ id: 'ok', label: '儲存' }] }) {
-  const d = document.createElement('dialog');
-  d.setAttribute('aria-labelledby', 'dlg-title');
+  const d = document.createElement('dialog'), titleId = `dlg-title-${++dialogSeq}`;
+  d.setAttribute('aria-labelledby', titleId);
   // 沒有輸入欄的確認框點外面就關；有輸入欄的不行，免得誤觸丟掉打好的字
   if (!fields.length) d.setAttribute('closedby', 'any');
   const field = f => {
@@ -105,7 +106,7 @@ export function ask({ title, text = '', fields = [], buttons = [{ id: 'ok', labe
   };
   // 危險操作（刪除）讓「取消」先拿到焦點，按 Enter 不會直接刪
   const danger = buttons.some(b => b.cls === 'danger');
-  d.innerHTML = `<form method="dialog"><h1 id="dlg-title">${esc(title)}</h1>${text ? `<p>${esc(text)}</p>` : ''}${fields.map(field).join('')}
+  d.innerHTML = `<form method="dialog"><h1 id="${titleId}">${esc(title)}</h1>${text ? `<p>${esc(text)}</p>` : ''}${fields.map(field).join('')}
     <div style="margin-top:16px">${buttons.map(b => `<button class="btn ${b.cls || ''}" value="${b.id}" ${b.novalidate ? 'formnovalidate' : ''}>${esc(b.label)}</button>`).join('')}
     <button class="btn alt" value="" formnovalidate ${danger ? 'autofocus' : ''}>取消</button></div></form>`;
   document.body.append(d);
@@ -120,10 +121,10 @@ export function ask({ title, text = '', fields = [], buttons = [{ id: 'ok', labe
 
 export const confirmBox = async (title, text, label, cls = '') => !!(await ask({ title, text, buttons: [{ id: 'ok', label, cls }] }));
 
-// 提示訊息共用一個常駐的 role=status 區塊：要先存在於頁面上，換內容時螢幕報讀才會念
+// 提示訊息共用 index.html 裡常駐的 #toast（role=status）：區塊要先存在，換內容時螢幕報讀才會念
 let toastTimer;
 export function toast(msg) {
-  const t = $('#toast') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast', role: 'status' }));
+  const t = $('#toast');
   t.textContent = msg;
   t.className = 'toast';
   clearTimeout(toastTimer);

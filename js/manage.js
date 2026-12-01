@@ -27,7 +27,8 @@ views.categories = {
   },
 };
 actions.toggleCat = d => { ui.cats.open[d.id] = !ui.cats.open[d.id]; render(); };
-// 拖曳排序：按住 ≡ 上下拖，被拖的那一項（主分類連同展開的子分類）只在同層之間換位置，放開才存
+// 拖曳排序：按住 ≡ 上下拖，被拖的那一項（主分類連同展開的子分類）只在同層之間換位置，放開才存。
+// 分類與帳戶共用，≡ 上的 data-table 指定存到哪張表（帳戶只在同類型那一組裡換）
 document.addEventListener('pointerdown', e => {
   const handle = e.target.closest?.('.drag');
   if (!handle) return;
@@ -45,8 +46,9 @@ document.addEventListener('pointerdown', e => {
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerup', drop);
     document.removeEventListener('pointercancel', drop);
-    const ordered = sibs().map((el, i) => ({ ...cat(+el.dataset.drag), sort: i }));
-    await db.saveMany('categories', ordered);
+    const table = handle.dataset.table || 'categories';
+    const ordered = sibs().map((el, i) => ({ ...byId(table, +el.dataset.drag), sort: i }));
+    await db.saveMany(table, ordered);
     render();
   };
   // 掛在 document：被拖的節點在 DOM 裡換位置時，瀏覽器會放掉它身上的 pointer capture
@@ -109,7 +111,7 @@ views.accounts = {
       const r = ranges[a.id] || { day: 1 };
       return href('list', { account: a.id, cycle: r.day, ...(r.day ? L.cycleRange(r.day, L.today()) : r) });
     };
-    const row = a => `<div class="tx"><a class="tx" style="flex:1;min-width:0;padding:0" href="${link(a)}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
+    const row = a => `<div class="tx" data-drag="${a.id}"><span class="drag" data-table="accounts" aria-label="拖曳排序">≡</span><a class="tx"style="flex:1;min-width:0;padding:0" href="${link(a)}"><div class="ico">${ACCOUNT_TYPES[a.type]?.[1] || '🏦'}</div>
       <div class="t"><div>${esc(a.name)}</div><div>初始資產 ${money(a.initial_balance || 0)}</div></div>
       <div class="a num ${bal.get(a.id) < 0 ? 'exp' : ''}">${money(bal.get(a.id))}</div></a>
       <button class="ibtn" style="background:var(--page)" data-act="editAccount" data-id="${a.id}" aria-label="編輯 ${esc(a.name)}">✎</button></div>`;
@@ -123,7 +125,7 @@ views.accounts = {
         <div><div class="lbl">負債</div><div class="v exp num">${money(nw.debts)}</div></div></div></div>
       ${Object.entries(ACCOUNT_TYPES).map(([type, [title]]) => group(title, live.filter(a => a.type === type))).join('')}
       ${archived.length ? `<details><summary style="padding:10px 4px">已封存的帳戶（${archived.length}）</summary>${group('已封存', archived)}</details>` : ''}
-      <p class="note center">點 ✎ 填初始資產、改名稱與類型；點帳戶看明細</p>`;
+      <p class="note center">按住 ≡ 拖曳排序・點 ✎ 填初始資產、改名稱與類型・點帳戶看明細</p>`;
   },
 };
 async function accountDialog(a) {
@@ -201,8 +203,9 @@ views.settings = {
       <div class="day"><span>資料</span></div>
       <div class="card list">
         ${row('匯出備份', s.last_backup_at ? `上次 ${s.last_backup_at.slice(0, 10).replaceAll('-', '/')}` : '還沒備份過', 'data-act="backup"')}
+        ${row('分享備份', '存到雲端硬碟等 ›', 'data-act="shareBackup"')}
         ${row('自動備份', s.auto_backup_days ? `每 ${s.auto_backup_days} 天 ›` : '關閉 ›', 'data-act="setAutoBackup"')}
-        <label class="row"><span>從備份還原</span><span class="e">選擇檔案 ›</span><input type="file" accept=".json,application/json" hidden data-file="restore"></label>
+        <label class="row"><span>從備份還原</span><span class="e">選擇檔案 ›</span><input type="file" accept=".json,application/json,.txt,text/plain" hidden data-file="restore"></label>
         ${row('匯入 CWMoney CSV', '›', 'data-act="go" data-to="import"')}
         ${row('匯入信用卡帳單 PDF', '›', 'data-act="go" data-to="statement"')}
         ${row('匯出 CSV', `${state.transactions.length.toLocaleString()} 筆 ›`, 'data-act="exportCsv"')}
@@ -217,7 +220,7 @@ export function applyTheme() {
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
 }
 actions.setTheme = d => { d.value ? localStorage.theme = d.value : localStorage.removeItem('theme'); applyTheme(); render(); };
-window.addEventListener('storage', e => e.key === 'theme' && applyTheme());
+window.addEventListener('storage', e => { if (e.key === 'theme') { applyTheme(); render(); } });
 actions.setBudget = async () => {
   const r = await ask({ title: '每月預算', text: '填 0 表示不設預算。', fields: [{ name: 'v', label: '金額', type: 'number', value: state.settings.monthly_budget || 0 }] });
   if (!r) return;
@@ -237,6 +240,19 @@ actions.backup = async () => {
   download(`bookkeeping-backup-${stamp()}.json`, JSON.stringify(db.exportAll()), 'application/json');
   toast('備份檔已下載，請存到雲端硬碟或其他裝置');
   render();
+};
+// 分享備份：用 Android 的分享選單直接存到雲端硬碟等。Chrome 只分享特定副檔名，不收 .json 時改用 .txt（內容一樣，還原也收）
+actions.shareBackup = async () => {
+  const text = JSON.stringify(db.exportAll()), name = `bookkeeping-backup-${stamp()}`;
+  const file = [new File([text], `${name}.json`, { type: 'application/json' }), new File([text], `${name}.txt`, { type: 'text/plain' })]
+    .find(f => navigator.canShare?.({ files: [f] }));
+  if (!file) return toast('這個瀏覽器不能分享檔案，請改用「匯出備份」');
+  try {
+    await navigator.share({ files: [file], title: '記帳備份' });
+    await db.setSetting('last_backup_at', new Date().toISOString());
+    toast('備份已分享');
+    render();
+  } catch (err) { if (err.name !== 'AbortError') toast('分享失敗：' + (err.message || err)); }
 };
 actions.restore = async file => {
   if (!await confirmBox('從備份還原？', `目前這台裝置上的 ${state.transactions.length.toLocaleString()} 筆紀錄、帳戶、分類與設定會全部換成備份檔「${file.name}」的內容。這個動作無法復原。`, '還原', 'danger')) return;

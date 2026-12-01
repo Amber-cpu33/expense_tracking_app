@@ -112,6 +112,8 @@ export function suggestCategory(pair, categories) {
 export function guessAccountType(name) {
   if (/現金|錢包/.test(name)) return 'cash';
   if (/悠遊|一卡通|icash|愛金|票證|儲值/i.test(name)) return 'ticket';
+  // 名稱沒有「卡」的信用卡：常見的卡片產品名或「信用」字樣，要比銀行字樣先判斷
+  if (/信用|UBear|FlyGo|Unicard|CUBE|GoGo/i.test(name)) return 'credit';
   if (/銀行|郵局|帳戶|存款|數位|證券/.test(name)) return 'bank';
   if (/卡|card/i.test(name)) return 'credit';
   return 'bank';

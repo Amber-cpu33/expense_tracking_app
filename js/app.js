@@ -219,8 +219,12 @@ views.list = {
 actions.listMonth = d => { ui.list.month = L.shiftAnchor('month', ui.list.month, +d.n); render(); };
 actions.listMore = () => { ui.list.limit += 300; render(); };
 actions.search = values => {
-  // 選了每月週期就依今天算出當期，蓋過開始／結束
-  if (values.cycle) Object.assign(values, L.cycleRange(+values.cycle, L.today()));
+  // 選了每月週期就依今天算出當期；週期沒換卻改了開始／結束，視為改用自訂日期
+  if (values.cycle) {
+    const p = route.params, editedDates = values.from !== (p.from || '') || values.to !== (p.to || '');
+    if (values.cycle === p.cycle && editedDates) values.cycle = '';
+    else Object.assign(values, L.cycleRange(+values.cycle, L.today()));
+  }
   if (route.params.account && values.account === route.params.account)
     try {
       const ranges = JSON.parse(localStorage.accountRanges || '{}');

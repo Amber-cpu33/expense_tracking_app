@@ -101,6 +101,9 @@ a{color:inherit;text-decoration:none}
 .fld input,.fld select{border:0;background:none;text-align:right;font-weight:600;flex:1;min-width:0;padding:8px 0}
 /* 欄位沒有邊框，拿鍵盤移動時要有看得見的焦點框 */
 :where(button,a,input,select,summary):focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:4px}
+/* 表單列裡的欄位一點就算 focus-visible，不畫框，改在列底畫一條線 */
+.fld :is(input,select):focus-visible{outline:0}
+.fld:has(:is(input,select):focus-visible){box-shadow:inset 0 -2px 0 var(--primary)}
 .fld select{direction:rtl}
 .fld input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:var(--primary)}
 details>summary{color:var(--body);font-size:14px;padding:10px 0;cursor:pointer}
@@ -114,7 +117,7 @@ details>summary{color:var(--body);font-size:14px;padding:10px 0;cursor:pointer}
 .cat:first-child{border-top:0}
 .cat .g{flex:1;text-align:left;padding:8px 4px;min-width:0}
 .cat .e{color:var(--mute);font-size:14px}
-.cat .drag{width:36px;height:var(--touch);display:grid;place-items:center;color:var(--mute);font-size:18px;cursor:grab;touch-action:none;user-select:none;flex:none}
+.drag{width:36px;height:var(--touch);display:grid;place-items:center;color:var(--mute);font-size:18px;cursor:grab;touch-action:none;user-select:none;flex:none}
 .grp+.grp{border-top:1px solid var(--line)}
 .grp .cat{border-top:0}
 .grp .cat.sub,.grp .add{border-top:1px solid var(--line)}
