@@ -347,13 +347,67 @@ document.addEventListener('input', onBind);
 document.addEventListener('change', onBind);
 window.addEventListener('hashchange', render);
 
+// ── 版本與新版提示 ─────────────────────────────────
+// sw.js 換版號時會在背景下載新版並接手；這頁還是舊程式，所以跳提示讓使用者自己按重新載入
+ui.sw = { version: '', ready: false, reg: null };
+const hasPopover = Object.hasOwn(HTMLElement.prototype, 'popover');
+function showUpdate() {
+  // 對話框開著時先不跳，關掉後再跳，免得被蓋住沒看到
+  const open = document.querySelector('dialog[open]');
+  if (open) return open.addEventListener('close', showUpdate, { once: true });
+  const el = $('#update');
+  el.hidden = false;
+  if (hasPopover) { el.setAttribute('popover', 'manual'); el.showPopover(); }
+  const msg = '已有新版本，可重新載入。有可用的操作';
+  document.ariaNotify ? document.ariaNotify(msg) : ($('#announce').textContent = msg);
+}
+actions.closeUpdate = () => {
+  const el = $('#update');
+  if (hasPopover && el.matches(':popover-open')) el.hidePopover();
+  el.hidden = true;
+  $('#announce').textContent = '';
+};
+actions.reloadApp = () => location.reload();
+actions.checkUpdate = async () => {
+  const reg = ui.sw.reg;
+  if (ui.sw.ready) return location.reload();
+  if (!reg) return toast('這裡沒有啟用離線快取，重新整理就是最新版');
+  toast('檢查中…');
+  try { await reg.update(); } catch { return toast('檢查失敗，請確認網路連線'); }
+  toast(reg.installing || reg.waiting ? '正在下載新版，好了會跳出提示' : '已是最新版本');
+};
+function setupUpdates() {
+  // localStorage.noSW 是開發用開關，避免電腦上改檔後被快取擋住
+  if (!('serviceWorker' in navigator && isSecureContext && !localStorage.noSW)) return;
+  const sw = navigator.serviceWorker;
+  let controlled = !!sw.controller;
+  sw.addEventListener('message', e => {
+    if (!e.data?.version) return;
+    ui.sw.version = e.data.version;
+    if (route.name === 'settings') render();
+  });
+  sw.addEventListener('controllerchange', () => {
+    // 第一次安裝：這頁就是從網路載入的最新版，只要補問版號
+    if (!controlled) { controlled = true; return sw.controller?.postMessage('version'); }
+    ui.sw.ready = true;
+    showUpdate();
+    if (route.name === 'settings') render();
+  });
+  sw.controller?.postMessage('version');
+  sw.register('sw.js').then(reg => {
+    ui.sw.reg = reg;
+    // App 一直開著不關時，切回來就檢查一次有沒有新版
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+
 // ── 啟動 ───────────────────────────────────────────
 try {
   applyTheme();
   await db.open();
   navigator.storage?.persist?.();
   // localStorage.noSW 是開發用開關，避免電腦上改檔後被快取擋住
-  if ('serviceWorker' in navigator && isSecureContext && !localStorage.noSW) navigator.serviceWorker.register('sw.js');
+  setupUpdates();
   render();
   // 網頁不能在背景跑，所以「定期」是開 App 時到期就下載一份；離開手機靠手機本身的雲端同步
   const every = state.settings.auto_backup_days, last = state.settings.last_backup_at;

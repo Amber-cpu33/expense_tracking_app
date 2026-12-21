@@ -203,6 +203,11 @@ views.settings = {
         ${row('匯入信用卡帳單 PDF', '›', 'data-act="go" data-to="statement"')}
         ${row('匯出 CSV', `${state.transactions.length.toLocaleString()} 筆 ›`, 'data-act="exportCsv"')}
       </div>
+      <div class="day"><span>關於</span></div>
+      <div class="card list">
+        <div class="row"><span>版本</span><span class="e num">${ui.sw.version || '—'}</span></div>
+        ${row(ui.sw.ready ? '已有新版本' : '檢查更新', ui.sw.ready ? '點此重新載入 ›' : '›', 'data-act="checkUpdate"')}
+      </div>
       <p class="note center">資料只存在這台裝置的瀏覽器裡，不會上傳。<br>清除瀏覽器資料或移除 App 前請先匯出備份。</p>`;
   },
 };
