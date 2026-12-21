@@ -268,7 +268,7 @@ function accFlows(txs, id) {
   return { income, expense, net: income - expense };
 }
 
-// ── 帳戶頁（仿 CWMoney）：餘額與累計進出、可切上一期／下一期的期間、期間內的明細 ──
+// ── 帳戶頁（仿 CWMoney）：餘額、當期進出、可切上一期／下一期的期間、期間內的明細 ──
 // 期間偏好每個帳戶各自記在 localStorage.accountRanges（這台裝置、不進備份）：
 // {day} 是每月 day 號起的週期，依今天推算當期；{from,to} 是固定日期。沒設過就是整月
 const loadRanges = () => { try { return JSON.parse(localStorage.accountRanges) || {}; } catch { return {}; } };
@@ -283,14 +283,14 @@ views.account = {
     const id = +p.id, a = byId('accounts', id);
     if (!a) return `${topBar('帳戶')}<p class="empty">找不到這個帳戶</p>`;
     const all = state.transactions.filter(t => t.account_id === id || t.to_account_id === id);
-    const total = accFlows(all, id), bal = (a.initial_balance || 0) + total.net;
+    const bal = (a.initial_balance || 0) + accFlows(all, id).net;
     const R = ui.acct.range, txs = all.filter(t => L.inRange(t, R.from, R.to)).sort(byDateDesc);
-    const net = txs.reduce((v, t) => v + L.flow(t, id), 0);
+    const period = accFlows(txs, id), net = period.net;
     return `${topBar(a.name, { right: '✎', rightAct: 'editAccount' })}
       <div class="card"><div class="lbl">帳戶餘額</div><div class="big num ${bal < 0 ? 'exp' : ''}">${money(bal)}</div>
-        <div class="split"><div><div class="lbl">累計收入</div><div class="v inc num">${money(total.income)}</div></div>
-        <div><div class="lbl">累計支出</div><div class="v exp num">${money(total.expense)}</div></div></div>
-        <p class="note" style="margin-top:8px">收入含轉入、支出含轉出；餘額另含初始資產 ${money(a.initial_balance || 0)}</p></div>
+        <div class="split"><div><div class="lbl">本期收入</div><div class="v inc num">${money(period.income)}</div></div>
+        <div><div class="lbl">本期支出</div><div class="v exp num">${money(period.expense)}</div></div></div>
+        <p class="note" style="margin-top:8px">收支為下方期間、含轉入轉出；餘額是到目前為止全部（含初始資產 ${money(a.initial_balance || 0)}）</p></div>
       <div class="pager"><button class="ibtn" data-act="acctShift" data-n="-1" aria-label="上一期">‹</button>
         <button data-act="acctPeriod" aria-label="設定期間"><b class="num">${R.from.replaceAll('-', '/')} – ${R.to.replaceAll('-', '/')}</b></button>
         <button class="ibtn" data-act="acctShift" data-n="1" aria-label="下一期">›</button></div>
