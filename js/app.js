@@ -268,7 +268,7 @@ function accFlows(txs, id) {
   return { income, expense, net: income - expense };
 }
 
-// ── 帳戶頁（仿 CWMoney）：餘額、當期進出、可切上一期／下一期的期間、期間內的明細 ──
+// ── 帳戶頁（仿 CWMoney）：餘額、當期進出與期初期末、可切上一期／下一期的期間、期間內的明細 ──
 // 期間偏好每個帳戶各自記在 localStorage.accountRanges（這台裝置、不進備份）：
 // {day} 是每月 day 號起的週期，依今天推算當期；{from,to} 是固定日期。沒設過就是整月
 const loadRanges = () => { try { return JSON.parse(localStorage.accountRanges) || {}; } catch { return {}; } };
@@ -286,11 +286,15 @@ views.account = {
     const bal = (a.initial_balance || 0) + accFlows(all, id).net;
     const R = ui.acct.range, txs = all.filter(t => L.inRange(t, R.from, R.to)).sort(byDateDesc);
     const period = accFlows(txs, id), net = period.net;
+    // 期初＝初始資產＋期間開始前的所有進出；期末＝期初＋本期結餘
+    const startBal = (a.initial_balance || 0) + all.reduce((v, t) => t.date < R.from ? v + L.flow(t, id) : v, 0), endBal = startBal + net;
     return `${topBar(a.name, { right: '✎', rightAct: 'editAccount' })}
       <div class="card"><div class="lbl">帳戶餘額</div><div class="big num ${bal < 0 ? 'exp' : ''}">${money(bal)}</div>
         <div class="split"><div><div class="lbl">本期收入</div><div class="v inc num">${money(period.income)}</div></div>
         <div><div class="lbl">本期支出</div><div class="v exp num">${money(period.expense)}</div></div></div>
-        <p class="note" style="margin-top:8px">收支為下方期間、含轉入轉出；餘額是到目前為止全部（含初始資產 ${money(a.initial_balance || 0)}）</p></div>
+        <div class="split"><div><div class="lbl">期初餘額</div><div class="v num ${startBal < 0 ? 'exp' : ''}">${money(startBal)}</div></div>
+        <div><div class="lbl">期末餘額</div><div class="v num ${endBal < 0 ? 'exp' : ''}">${money(endBal)}</div></div></div>
+        <p class="note" style="margin-top:8px">收支與期初期末都依下方期間、含轉入轉出；帳戶餘額是到目前為止全部（含初始資產 ${money(a.initial_balance || 0)}）</p></div>
       <div class="pager"><button class="ibtn" data-act="acctShift" data-n="-1" aria-label="上一期">‹</button>
         <button data-act="acctPeriod" aria-label="設定期間"><b class="num">${R.from.replaceAll('-', '/')} – ${R.to.replaceAll('-', '/')}</b></button>
         <button class="ibtn" data-act="acctShift" data-n="1" aria-label="下一期">›</button></div>
